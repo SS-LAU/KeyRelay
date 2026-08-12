@@ -1,0 +1,39 @@
+"""KeyRelay 鑰驛 — 全域設定（無外部依賴）。"""
+import os
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+PROJECT_DIR = os.path.dirname(BASE_DIR)            # keyrelay/
+STATIC_DIR = os.path.join(PROJECT_DIR, "static")
+DATA_DIR = os.path.join(PROJECT_DIR, "data")
+DB_PATH = os.path.join(DATA_DIR, "vault.db")
+
+# 只聽本機 loopback，永唔對外
+HOST = "127.0.0.1"
+PORT = 18317
+EXPECTED_ORIGIN = f"http://{HOST}:{PORT}"
+
+# 閒置自鎖
+IDLE_TIMEOUT = 15 * 60  # 秒
+
+# Proxy（KeyRelay）上游 base url，可被環境變數覆寫（測試用 mock）
+OPENAI_BASE_URL = os.environ.get("KEYVAULT_OPENAI_URL", "https://api.openai.com/v1")
+ANTHROPIC_BASE_URL = os.environ.get("KEYVAULT_ANTHROPIC_URL", "https://api.anthropic.com")
+PROXY_TIMEOUT = 30.0
+
+# Proxy retry / failover（B2）
+PROXY_MAX_ATTEMPTS = 3                       # per-request retry budget（唔係全局 counter）
+PROXY_RETRY_BACKOFF_BASE = 0.1              # s，指數退避 base；設 0 可停用（測試用）
+PROXY_RETRY_BACKOFF_MAX = 2.0               # s，退避上限
+PROXY_DEFAULT_COOLDOWN = 60.0               # s，upstream 無 Retry-After 時用（全局 fallback）
+# 各 provider 預設 cooldown（upstream 無 Retry-After 時用）；可日後按 provider 調整
+COOLDOWN_BY_PROVIDER = {"openai": 60.0, "anthropic": 90.0}
+PROXY_SELECTION_POLICY = "round_robin"      # B1 策略；日後可 config 化
+
+# Argon2id 參數（OWASP 參考值）
+ARGON_TIME_COST = 3
+ARGON_MEM_COST = 64 * 1024   # KiB → 64 MiB
+ARGON_PARALLELISM = 4
+ARGON_HASH_LEN = 32
+ARGON_SALT_LEN = 16
+
+os.makedirs(DATA_DIR, exist_ok=True)

@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>KeyRelay 鑰驛</title>
+<link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+<div class="wrap">
+
+  <!-- ===== 認證（setup / unlock） ===== -->
+  <section id="screen-auth" class="auth-screen">
+    <div class="ubox" id="auth-box">
+      <div class="logo">K</div>
+      <h3 id="auth-title">KeyRelay 鑰驛</h3>
+      <p id="auth-sub">輸入主密碼以解鎖本地保險庫</p>
+      <div class="field"><input id="pw" type="password" placeholder="主密碼（至少 8 字元）" autocomplete="off" /></div>
+      <div class="field" id="pw2-field" style="display:none"><input id="pw2" type="password" placeholder="再次確認主密碼" autocomplete="off" /></div>
+      <div class="err" id="auth-err"></div>
+      <button class="btn primary full" id="auth-btn">解鎖</button>
+      <div class="touch disabled">🔒 使用 Touch ID 解鎖（1b 推出）</div>
+    </div>
+  </section>
+
+  <!-- ===== 主介面 ===== -->
+  <section id="screen-app" class="app" style="display:none">
+    <aside class="side">
+      <div class="brand"><div class="logo">K</div><div><div class="nm">KeyRelay</div><div class="tg">鑰驛</div></div></div>
+      <nav class="nav">
+        <a href="#" data-view="dashboard" class="active">儀表板</a>
+        <a href="#" data-view="vault">憑證庫</a>
+        <a href="#" data-view="settings">設定</a>
+      </nav>
+      <div class="side-foot"><span class="lock-dot"><span class="d"></span>已解鎖</span></div>
+    </aside>
+
+    <section class="main">
+      <div class="topbar">
+        <div><div class="ttl" id="view-title">儀表板</div><div class="crumb" id="view-crumb"></div></div>
+        <div class="spacer"></div>
+        <div class="lock-btn" id="lock-btn">鎖定</div>
+      </div>
+
+      <!-- Dashboard -->
+      <div class="view" id="view-dashboard">
+        <div class="cards">
+          <div class="card"><div class="k">KEY 總數</div><div class="v signal" id="stat-total">–</div><div class="meta" id="stat-total-meta"></div></div>
+          <div class="card"><div class="k">快到期（30 日內）</div><div class="v red" id="stat-exp">–</div><div class="meta">含已過期</div></div>
+        </div>
+        <div class="dash-note">Phase 1a 只顯示有數據嘅 2 指標。用量 / 代理健康留 1b。</div>
+      </div>
+
+      <!-- Vault -->
+      <div class="view" id="view-vault" style="display:none">
+        <div class="toolbar">
+          <button class="btn primary" id="add-btn">＋ 新增 Key</button>
+          <span class="chip on" data-cat="__all__">全部</span>
+          <span class="chip" data-cat="OpenAI">OpenAI</span>
+          <span class="chip" data-cat="Anthropic">Anthropic</span>
+          <span class="chip" data-cat="中轉站">中轉站</span>
+          <span class="chip" data-cat="資料庫">資料庫</span>
+          <span class="chip" data-cat="__exp__">快到期</span>
+          <input class="search-inline" id="vault-search" placeholder="搜尋 key / 標籤…" />
+        </div>
+        <table>
+          <thead><tr><th>名稱</th><th>分類 / 標籤</th><th>Key 值</th><th>到期日</th><th></th></tr></thead>
+          <tbody id="vault-body"></tbody>
+        </table>
+      </div>
+
+      <!-- Settings -->
+      <div class="view" id="view-settings" style="display:none">
+        <div class="settings-block">
+          <h4>備份 / 還原</h4>
+          <p class="muted">備份係加密快照（密文），即使流出都冇主密碼解唔到。</p>
+          <button class="btn ghost" id="backup-btn">匯出備份（JSON）</button>
+          <button class="btn ghost" id="import-btn">匯入備份</button>
+          <input type="file" id="import-file" accept="application/json" style="display:none" />
+        </div>
+        <div class="settings-block">
+          <h4>客戶端設定（Config Generator）</h4>
+          <p class="muted">將 KeyRelay 當本地 OpenAI / Anthropic proxy 用。Proxy Token 只會喺你撳「複製設定」嗰陣 reveal 一次，之後即刻清出畫面（唔落 DOM、唔留檔）。</p>
+          <div class="pc-row">
+            <span class="pc-k">Proxy 地址</span>
+            <code id="pc-base">http://127.0.0.1:18317/v1</code>
+          </div>
+          <div class="pc-row">
+            <span class="pc-k">Token 狀態</span>
+            <span id="pc-status" class="muted">—</span>
+          </div>
+          <div class="pc-row">
+            <span class="pc-k">客戶端類型</span>
+            <select id="pc-provider" class="sel">
+              <option value="openai-compatible">OpenAI-compatible（Claude Code / Cursor / 各 LLM client）</option>
+              <option value="claude-code">Claude Code / Anthropic</option>
+            </select>
+          </div>
+          <textarea id="pc-config" class="cfg-box" readonly placeholder="（空白）撳「複製設定」後會短暫顯示，跟住自動清空"></textarea>
+          <div class="acts">
+            <button class="btn primary" id="pc-copy">複製設定（reveal once）</button>
+            <button class="btn ghost" id="pc-rotate">輪換 Token</button>
+          </div>
+        </div>
+        <div class="settings-block">
+          <h4>忘記主密碼？</h4>
+          <p class="muted">用 Recovery Key 重置（舊 key 用過即失效，重置時會發新嘅）。</p>
+          <div class="field"><input id="rk-in" placeholder="Recovery Key，例如 RK-XXXX-XXXX-XXXX-XXXX" autocomplete="off" /></div>
+          <div class="field"><input id="newpw-in" type="password" placeholder="新主密碼" autocomplete="off" /></div>
+          <div class="err" id="reset-err"></div>
+          <button class="btn primary" id="reset-btn">用 Recovery Key 重置</button>
+          <div id="reset-result" class="recovery-result" style="display:none"></div>
+        </div>
+      </div>
+    </section>
+  </section>
+
+  <!-- ===== 新增 / 編輯 Modal ===== -->
+  <div class="modal-bg" id="cred-modal" style="display:none">
+    <div class="modal">
+      <h3 id="cred-modal-title">新增 Key</h3>
+      <div class="field"><input id="c-name" placeholder="名稱，例如 GPT-4o 主力" /></div>
+      <div class="field"><input id="c-cat" placeholder="分類，例如 OpenAI" /></div>
+      <div class="field"><input id="c-tags" placeholder="標籤（逗號分隔），例如 prod,backup" /></div>
+      <div class="field"><textarea id="c-secret" placeholder="API Key / Token（NotebookLM MCP 等登入後貼入）"></textarea></div>
+      <div class="field"><input id="c-expiry" placeholder="到期日 YYYY-MM-DD（可留空）" /></div>
+      <div class="err" id="cred-err"></div>
+      <div class="acts">
+        <button class="btn ghost" id="cred-cancel">取消</button>
+        <button class="btn primary" id="cred-save">儲存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== Recovery Key 顯示（只一次） ===== -->
+  <div class="modal-bg" id="recovery-modal" style="display:none">
+    <div class="modal">
+      <div class="warn">⚠ 呢條 Recovery Key 只會顯示一次。手抄或存去你嘅密碼管理員。關閉後無法再查看，工具唔會將佢留喺任何檔案。</div>
+      <h3>你的 Recovery Key</h3>
+      <div class="sub">忘記主密碼時可用佢重置。用過一次即失效。</div>
+      <div class="rk" id="recovery-key-text"></div>
+      <div class="acts"><button class="btn primary" id="recovery-done">我已抄低，關閉</button></div>
+    </div>
+  </div>
+
+</div>
+<script src="/app.js"></script>
+</body>
+</html>

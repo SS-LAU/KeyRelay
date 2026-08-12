@@ -1,0 +1,35 @@
+# ===== KeyRelay vault — NEVER commit =====
+# data/vault.db 係真·加密憑證庫（AES-256-GCM envelope encryption）。
+# 就算加密都唔應該入版本庫；runtime 會自動 os.makedirs 重建。
+data/
+
+# ===== Python =====
+__pycache__/
+*.py[cod]
+*.egg-info/
+*.egg
+.venv/
+venv/
+env/
+build/
+dist/
+
+# ===== Test / coverage =====
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+
+# ===== OS / editor junk =====
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*~
+
+# ===== Local secrets / env =====
+.env
+.env.*
+*.local

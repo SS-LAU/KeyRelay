@@ -1,0 +1,77 @@
+"""KeyRelay Proxy 路由 — /v1/*。認證與狀態檢查由 main.py 嘅 proxy_guard middleware 做。"""
+from __future__ import annotations
+
+from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse, StreamingResponse
+
+from .. import db
+from . import engine, provider as P
+
+router = APIRouter()
+
+
+def _err(e: Exception, status: int):
+    return JSONResponse(status_code=status, content={"error": str(e)})
+
+
+@router.post("/v1/chat/completions")
+async def chat_completions(request: Request):
+    try:
+        body = await request.json()
+    except Exception:
+        return _err("invalid JSON", 400)
+    if body.get("stream"):
+        return StreamingResponse(
+            _stream("openai", body),
+            media_type="text/event-stream",
+        )
+    try:
+        return await engine.handle("openai", body)
+    except engine.ProxyError as e:
+        return _err(e.detail, e.status)
+
+
+@router.post("/v1/messages")
+async def messages(request: Request):
+    try:
+        body = await request.json()
+    except Exception:
+        return _err("invalid JSON", 400)
+    if body.get("stream"):
+        return StreamingResponse(
+            _stream("anthropic", body),
+            media_type="text/event-stream",
+        )
+    try:
+        return await engine.handle("anthropic", body)
+    except engine.ProxyError as e:
+        return _err(e.detail, e.status)
+
+
+@router.get("/v1/models")
+async def models():
+    # 只返回 explicitly configured provider/model mapping（docs/04-proxy.md §6 語意）
+    rows = db.list_provider_models()
+    data = []
+    seen = set()
+    for r in rows:
+        models = r["models"] or P.ADAPTERS.get(r["provider"], P.OpenAIAdapter()).default_models()
+        for m in models:
+            if m in seen:
+                continue
+            seen.add(m)
+            data.append({
+                "id": m,
+                "object": "model",
+                "provider": r["provider"],
+                "owned_by": "keyvault",
+            })
+    return {"object": "list", "data": data}
+
+
+async def _stream(provider: str, body: dict):
+    try:
+        async for chunk in engine.handle_stream(provider, body):
+            yield chunk
+    except engine.ProxyError as e:
+        yield f"event: error\ndata: {e.status} {e.detail}\n\n".encode("utf-8")
