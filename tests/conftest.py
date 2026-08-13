@@ -29,6 +29,10 @@ def clean_state():
         c.execute("DELETE FROM credentials")
         c.execute("DELETE FROM users")
         c.execute("DELETE FROM vault_meta")
+        c.execute("DELETE FROM revoked_jti")
+    # 清 jwt in-memory 黑名單（避免跨 test 殘留）
+    import server.jwt as _jwt
+    _jwt._REVOKED_JTI.clear()
     # Reset metrics
     import server.proxy.metrics as _metrics
     _metrics.metrics.reset()

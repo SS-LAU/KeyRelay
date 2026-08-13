@@ -22,6 +22,7 @@ from . import configgen
 from . import jwt as _jwt
 
 db.init_db()
+_jwt.load_revoked()  # Phase 2D-2：開機載入 revoked jti 黑名單入記憶體
 
 # 若已 setup 但未生成過 proxy token，補生成（plaintext 唔顯示，用家要 Rotate 先攞到）
 if db.is_setup() and db.get_proxy_token_hash() is None:
@@ -89,6 +90,7 @@ def _auth(request: Request) -> bytes:
         raise HTTPException(status_code=401, detail="vault 未解鎖")
     request.state.uid = claims["sub"]
     request.state.role = claims.get("role", "viewer")
+    request.state.jti = claims.get("jti")
     return UNLOCKED["dek"]
 
 
@@ -109,6 +111,11 @@ class SetupReq(BaseModel):
 class LoginReq(BaseModel):
     username: str
     password: str
+
+
+class RevokeReq(BaseModel):
+    jti: Optional[str] = None      # admin 廢特定 token
+    user_id: Optional[int] = None  # admin 廢某 user 全部 token（epoch）
 
 
 class CreateUserReq(BaseModel):
@@ -228,7 +235,39 @@ def api_users_delete(uid: int, _admin=Depends(_require_admin)):
     if db.count_users() <= 1:
         raise HTTPException(status_code=400, detail="最後一個 user 唔可以刪")
     db.delete_user(uid)
+    db.set_revoked_epoch("user", uid)  # Phase 2D-2：廢咗 user 嘅所有 token
     return {"ok": True}
+
+
+# ---------------- Token revocation（Phase 2D-2）----------------
+@app.post("/api/auth/revoke")
+def api_revoke(req: RevokeReq, request: Request, dek: bytes = Depends(_auth)):
+    """廢 token。
+    - 空 body → 廢自己當前 token（logout）
+    - user_id → admin 廢該 user 全部 token（epoch）
+    - jti     → admin 廢指定 token（或用家廢自己嗰條）
+    """
+    if req.user_id is not None:
+        if request.state.role != "admin":
+            raise HTTPException(status_code=403, detail="需要 admin 權限")
+        db.set_revoked_epoch("user", req.user_id)
+        return {"ok": True, "scope": "user", "uid": req.user_id}
+    if req.jti is not None:
+        if request.state.role != "admin" and req.jti != request.state.jti:
+            raise HTTPException(status_code=403, detail="只可以廢自己嘅 token")
+        _jwt.revoke_jti(req.jti)
+        return {"ok": True, "scope": "jti", "jti": req.jti}
+    # 空 body：廢自己當前 token
+    if request.state.jti:
+        _jwt.revoke_jti(request.state.jti)
+    return {"ok": True, "scope": "self"}
+
+
+@app.post("/api/auth/revoke-all")
+def api_revoke_all(_admin=Depends(_require_admin)):
+    """admin 全員登出（所有 iat < 現在所有 token 失效）。"""
+    db.set_revoked_epoch("all")
+    return {"ok": True, "scope": "all"}
 
 
 # ---------------- Proxy Token 管理（credential，micro-contract #1）----------------

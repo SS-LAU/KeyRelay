@@ -152,20 +152,22 @@ def _usage_from_sse(raw_text: str, provider: str) -> dict | None:
             if not isinstance(obj, dict):
                 continue
             # OpenAI / Custom / Google：usage 喺 data payload 嘅 usage 欄
+            # ⚠️ 取「最後見到」嗰個，唔可以累加：部分 provider（SiliconFlow 等）
+            # 每個 chunk 都帶 usage 且係 cumulative，累加會爆；最後 chunk 先係最終總數。
             u = obj.get("usage")
             if isinstance(u, dict):
                 seen = True
-                prompt += int(u.get("prompt_tokens") or u.get("input_tokens") or 0)
-                completion += int(u.get("completion_tokens") or u.get("output_tokens") or 0)
-            # Anthropic message_start：message.usage.input_tokens
+                prompt = int(u.get("prompt_tokens") or u.get("input_tokens") or 0)
+                completion = int(u.get("completion_tokens") or u.get("output_tokens") or 0)
+            # Anthropic message_start：message.usage.input_tokens（prompt）
             msg = obj.get("message")
             if isinstance(msg, dict) and isinstance(msg.get("usage"), dict):
                 seen = True
-                prompt += int(msg["usage"].get("input_tokens") or 0)
-            # Anthropic message_delta：usage.output_tokens
+                prompt = int(msg["usage"].get("input_tokens") or 0)
+            # Anthropic message_delta：usage.output_tokens（completion）；取最後值
             if obj.get("type") == "message_delta" and isinstance(obj.get("usage"), dict):
                 seen = True
-                completion += int(obj["usage"].get("output_tokens") or 0)
+                completion = int(obj["usage"].get("output_tokens") or 0)
     if not seen:
         return None
     return {"prompt_tokens": prompt, "completion_tokens": completion,

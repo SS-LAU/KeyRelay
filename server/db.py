@@ -6,6 +6,7 @@ DEK 本身用 KEK 包住落碟，KEK 唔留碟；DEK 只存在解鎖後嘅記憶
 import json
 import sqlite3
 import datetime as dt
+from typing import Optional
 from argon2 import low_level
 from argon2.low_level import Type
 
@@ -60,6 +61,14 @@ def init_db():
                 created_at TEXT NOT NULL
             )"""
         )
+        # Phase 2D-2：token revocation — jti 黑名單（廢單一 token / 自己 logout）
+        c.execute(
+            """CREATE TABLE IF NOT EXISTS revoked_jti (
+                jti TEXT PRIMARY KEY,
+                exp INTEGER,
+                revoked_at TEXT
+            )"""
+        )
 
 
 def _add_col(c, table, col, definition):
@@ -82,6 +91,39 @@ def meta_set(key: str, value: str):
             "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
             (key, value),
         )
+
+
+# ---------- token revocation（Phase 2D-2）----------
+def revoke_jti(jti: str, exp: int = None):
+    """將一個 jti 加入黑名單（廢單一 token / 自己 logout）。"""
+    with _conn() as c:
+        c.execute(
+            "INSERT OR IGNORE INTO revoked_jti(jti, exp, revoked_at) VALUES(?, ?, ?)",
+            (jti, exp, dt.datetime.now(dt.timezone.utc).isoformat()),
+        )
+
+
+def load_revoked_jtis() -> set:
+    """開機時撈返黑名單入記憶體。"""
+    with _conn() as c:
+        return {r["jti"] for r in c.execute("SELECT jti FROM revoked_jti").fetchall()}
+
+
+def set_revoked_epoch(scope: str, uid: int = None):
+    """scope='all' → 全員登出；scope='user' → 該 uid 所有 iat < epoch 嘅 token 失效。
+
+    epoch 取 now+1（秒）：整秒粒度下 token 同 revoke 可能同秒，令 iat==epoch。
+    設 +1 確保同秒舊 token（iat==now）會被 < 判到；revoke 後新登入（iat>=now+1）
+    唔會被誤殺（只係 revoke 當秒內 re-login 有 ~1s lockout 窗口，可接受）。
+    """
+    key = "revoked_all_at" if scope == "all" else f"revoked_user_{uid}_at"
+    meta_set(key, str(int(dt.datetime.now(dt.timezone.utc).timestamp()) + 1))
+
+
+def get_revoked_epoch(scope: str, uid: int = None) -> Optional[int]:
+    key = "revoked_all_at" if scope == "all" else f"revoked_user_{uid}_at"
+    v = meta_get(key)
+    return int(v) if v else None
 
 
 def is_setup() -> bool:

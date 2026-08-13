@@ -185,6 +185,20 @@ class ProviderAdapter(abc.ABC):
                 await c.aclose()
 
 
+def _inject_stream_usage(body: dict, nr: NormalizedRequest) -> dict:
+    """OpenAI-compatible streaming 要顯式要 usage，最尾 chunk 先會帶 usage；
+    否則 streaming cost 收唔到（2C-1 缺口）。尊重 client 已落嘅 stream_options。
+
+    Anthropic 唔使（usage 本身就喺 message_start / message_delta 事件），
+    故此 helper 只由 OpenAI / Custom adapter 喺 streaming 時 call。
+    """
+    if nr.stream:
+        so = dict(nr.extra.get("stream_options") or {})
+        so["include_usage"] = True
+        body["stream_options"] = so
+    return body
+
+
 # ---------------- OpenAI-compatible adapter ----------------
 class OpenAIAdapter(ProviderAdapter):
     name = "openai"
@@ -214,7 +228,7 @@ class OpenAIAdapter(ProviderAdapter):
             "temperature": nr.temperature,
             **nr.extra,
         }
-        return "/chat/completions", headers, body
+        return "/chat/completions", headers, _inject_stream_usage(body, nr)
 
     def parse_response(self, raw: dict) -> NormalizedResponse:
         try:
@@ -453,7 +467,7 @@ class CustomAdapter(ProviderAdapter):
             "temperature": nr.temperature,
             **nr.extra,
         }
-        return "/chat/completions", headers, body
+        return "/chat/completions", headers, _inject_stream_usage(body, nr)
 
     def parse_response(self, raw: dict) -> NormalizedResponse:
         # Same as OpenAI

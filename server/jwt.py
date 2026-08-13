@@ -16,6 +16,9 @@ import secrets
 import time
 from typing import Any, Optional
 
+# Phase 2D-2：revoked jti 黑名單（記憶體，開機時由 db 載入；配合 db revoked_jti 表做持久化）
+_REVOKED_JTI: set = set()
+
 
 def _b64u(b: bytes) -> str:
     return base64.urlsafe_b64encode(b).rstrip(b"=").decode("ascii")
@@ -69,7 +72,44 @@ def verify(token: str, secret: str) -> dict:
     payload = json.loads(_ub64u(p).decode("utf-8"))
     if "exp" in payload and int(time.time()) > int(payload["exp"]):
         raise ValueError("expired")
+    if _is_revoked(payload):
+        raise ValueError("revoked")
     return payload
+
+
+def _is_revoked(payload: dict) -> bool:
+    """jti 黑名單 + per-user/all epoch：revoked token 一律當無效。"""
+    jti = payload.get("jti")
+    if jti and jti in _REVOKED_JTI:
+        return True
+    from . import db
+    iat = int(payload.get("iat", 0))
+    all_epoch = db.get_revoked_epoch("all")
+    if all_epoch and iat < all_epoch:
+        return True
+    sub = payload.get("sub")
+    if sub is not None:
+        user_epoch = db.get_revoked_epoch("user", int(sub))
+        if user_epoch and iat < user_epoch:
+            return True
+    return False
+
+
+def revoke_jti(jti: str, exp: int = None):
+    """廢單一 token（自己 logout / admin 踢特定 session）。"""
+    from . import db
+    db.revoke_jti(jti, exp)
+    _REVOKED_JTI.add(jti)
+
+
+def is_jti_revoked(jti: str) -> bool:
+    return jti in _REVOKED_JTI
+
+
+def load_revoked():
+    """開機時由 db 載入黑名單入記憶體。"""
+    from . import db
+    _REVOKED_JTI.update(db.load_revoked_jtis())
 
 
 def get_secret() -> str:
