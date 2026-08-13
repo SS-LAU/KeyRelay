@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import httpx
+import json
 import time
 import uuid
 
@@ -21,6 +22,9 @@ from . import provider as P
 from .keypool import KeyPool, SelectionPolicy, resolve_cooldown_seconds
 from . import retry
 from . import activitylog as actlog
+from . import metrics as _metrics
+from . import router as _router
+from . import budget as _budget
 
 STATE = {"vault": "LOCKED", "pool_loaded": False}
 POOL = KeyPool()
@@ -58,6 +62,8 @@ def refresh_pool(dek: bytes):
     keys = db.load_active_keys(dek)
     POOL.load(keys)
     STATE["pool_loaded"] = True
+    # Phase 2A: initialize smart router
+    _router.init_router(POOL)
 
 
 def set_unlocked():
@@ -68,11 +74,20 @@ def lock():
     POOL.clear()
     STATE["pool_loaded"] = False
     STATE["vault"] = "LOCKED"
+    # Phase 2A: clear router reference
+    _router.router = None
 
 
 def make_client(provider: str) -> httpx.AsyncClient:
     base = config.OPENAI_BASE_URL if provider == "openai" else config.ANTHROPIC_BASE_URL
-    return httpx.AsyncClient(base_url=base, timeout=config.PROXY_TIMEOUT, verify=True)
+    # trust_env=False → 唔繼承環境 HTTP_PROXY/HTTPS_PROXY，
+    # 避免用家機嘅死 proxy（如 127.0.0.1:52798）攔截上游 call（根治 demo 地雷）
+    return httpx.AsyncClient(base_url=base, timeout=config.PROXY_TIMEOUT, verify=True, trust_env=False)
+
+
+def proxy_metrics() -> dict:
+    """Expose metrics snapshot for /api/metrics endpoint (C1)."""
+    return _metrics.metrics.snapshot()
 
 
 # ---------------- B2 retry / failover 協調 ----------------
@@ -88,6 +103,85 @@ def _rid() -> str:
     return uuid.uuid4().hex
 
 
+def _tokens_from(adapter, nr, resp_json):
+    """Extract usage/tokens from upstream JSON (no parse_response contract change)."""
+    try:
+        parsed = adapter.parse_response(resp_json)
+    except Exception:
+        return None
+    if not parsed or not getattr(parsed, "usage", None):
+        return None
+    u = parsed.usage
+    return {
+        "prompt_tokens": u.get("prompt_tokens") or u.get("input_tokens") or 0,
+        "completion_tokens": u.get("completion_tokens") or u.get("output_tokens") or 0,
+        "total_tokens": (u.get("total_tokens") or ((u.get("prompt_tokens") or 0) + (u.get("completion_tokens") or 0))),
+    }
+
+
+def _cost_for(model: str, usage: dict | None) -> float:
+    """估算 cost（USD）。usage 缺 → 0。"""
+    if not usage:
+        return 0.0
+    pt = usage.get("prompt_tokens") or 0
+    ct = usage.get("completion_tokens") or 0
+    return _router.estimate_cost(model, pt, ct)
+
+
+def _usage_from_sse(raw_text: str, provider: str) -> dict | None:
+    """從 streaming SSE 文本抽最終 usage（OpenAI / Anthropic / Google 三種格式）。
+
+    返回 Normalized token dict（prompt/completion/total）；搵唔到 → None
+    （當作 0 cost，唔會令 dashboard 爆）。cross-provider buffer 路徑嘅 upstream
+    係 JSON（非 SSE），同一個 helper 也適用。
+    """
+    prompt = completion = 0
+    seen = False
+    for evt in raw_text.split("\n\n"):
+        for line in evt.splitlines():
+            line = line.strip()
+            if not line.startswith("data:"):
+                continue
+            payload = line[len("data:"):].strip()
+            if not payload or payload == "[DONE]":
+                continue
+            try:
+                obj = json.loads(payload)
+            except Exception:
+                continue
+            if not isinstance(obj, dict):
+                continue
+            # OpenAI / Custom / Google：usage 喺 data payload 嘅 usage 欄
+            u = obj.get("usage")
+            if isinstance(u, dict):
+                seen = True
+                prompt += int(u.get("prompt_tokens") or u.get("input_tokens") or 0)
+                completion += int(u.get("completion_tokens") or u.get("output_tokens") or 0)
+            # Anthropic message_start：message.usage.input_tokens
+            msg = obj.get("message")
+            if isinstance(msg, dict) and isinstance(msg.get("usage"), dict):
+                seen = True
+                prompt += int(msg["usage"].get("input_tokens") or 0)
+            # Anthropic message_delta：usage.output_tokens
+            if obj.get("type") == "message_delta" and isinstance(obj.get("usage"), dict):
+                seen = True
+                completion += int(obj["usage"].get("output_tokens") or 0)
+    if not seen:
+        return None
+    return {"prompt_tokens": prompt, "completion_tokens": completion,
+            "total_tokens": prompt + completion}
+
+
+async def _charge_budget(key_id: int, cost_usd: float) -> None:
+    """Phase 2C-2：扣 budget，超額即 auto-disable + log 警告。"""
+    if cost_usd <= 0:
+        return
+    exceeded, spent, limit = _budget.tracker.charge(key_id, cost_usd)
+    if exceeded:
+        await POOL.mark_disabled(key_id, reason="budget_exceeded")
+        _log("budget_exceeded", key_id=key_id, spent_usd=spent, limit_usd=limit,
+             action="auto_disable")
+
 def _log(event: str, **fields):
     """B5：只記 metadata（key_id/provider/model/policy/status/action/category/request_id）。
     activitylog 層會強制屏蔽 secret/prompt/response（formatter 層 security boundary）。"""
@@ -97,6 +191,21 @@ def _log(event: str, **fields):
 def _sse_error(status: int, detail: str) -> bytes:
     safe = str(detail).replace("\n", " ")
     return f"event: error\ndata: {status} {safe}\n\n".encode("utf-8")
+
+
+def _buffered_sse(raw_text: str, out_adapter, in_adapter, model: str) -> bytes:
+    """跨 provider fallback：將整條 upstream 回應 buffer 落嚟，轉碼成 client（in_adapter）
+    格式嘅單一 SSE 完結事件。咁樣 OpenAI client 唔會收到 Anthropic 嘅 SSE 格式。"""
+    import json
+    try:
+        data = json.loads(raw_text)
+        nr = out_adapter.parse_response(data)
+        fr = in_adapter.format_response(nr)
+    except Exception:
+        fr = {"error": "fallback stream parse failed"}
+    out = f"data: {json.dumps(fr, ensure_ascii=False)}\n\n".encode("utf-8")
+    out += b"data: [DONE]\n\n"
+    return out
 
 
 async def _apply_failure(action, key, ne):
@@ -114,9 +223,16 @@ async def _apply_failure(action, key, ne):
 
 # ---------------- 請求處理 ----------------
 async def handle(provider: str, incoming_body: dict, client: httpx.AsyncClient | None = None):
-    """非 streaming 路徑，含 per-request retry / failover（B2）。
+    """非 streaming 路徑，含 per-request retry / failover（B2）+ Smart Routing（Phase 2A/2B）。
 
-    流程：select key → send → classify →
+    adapter 三權責（cross-provider fallback 必須）：
+      in_adapter  = route provider（client 講咩格式）→ parse_incoming / format_response
+      out_adapter = routed provider（實際 call 邊個 upstream）→ serialize_request /
+                    parse_response / normalize_error
+    咁樣 client 永遠收 OpenAI-compatible（或佢原本 hit 嘅格式），內部可以 fallback 去
+    唔同 provider 而唔爆格式。
+
+    流程：router.select_model_and_key() → send → classify →
       SUCCESS            → 返結果
       NO_FAILOVER(400)  → 停，唔 retry（client 錯）
       DISABLE(401/403)  → disable key，揀下一條 key 再試
@@ -124,30 +240,68 @@ async def handle(provider: str, incoming_body: dict, client: httpx.AsyncClient |
       RETRY(5xx/timeout)→ record failure，揀下一條 key 再試
     budget 用晒（max_attempts）就停，唔會無限 loop。
     """
-    adapter = P.get_adapter(provider)
-    nr = adapter.parse_incoming(incoming_body)
+    in_adapter = P.get_adapter(provider)
+    nr = in_adapter.parse_incoming(incoming_body)
     controller = retry.RetryController(request_id=_rid())
     classifier = P.FailureClassifier()
     last_err: ProxyError | None = None
+    _t0 = time.perf_counter()
+
+    # Phase 2A: track failed key IDs for cross-provider fallback
+    failed_key_ids: set[str] = set()
+    # Phase 2A: determine requested model (default to provider's default if not specified)
+    requested_model = nr.model or "auto"
+    task_type = "reasoning" if "o1" in requested_model or "o3" in requested_model or "o4" in requested_model else "chat"
 
     while controller.can_attempt():
-        sel = await POOL.select(SELECTION_POLICY, provider=provider)
-        if sel is None:
-            # attempt==0 → 根本無 eligible key（未配置 / 全 disabled）→ 真 503
-            # attempt>0  → 剩低 key 全 cooldown/disabled（failover 用晒）→ 保留上次上游錯誤狀態
-            if controller.attempt == 0:
-                last_err = ProxyError(503, f"no eligible key for provider {provider}")
-            _log("no_eligible_key", provider=provider, request_id=controller.request_id,
-                 attempt=controller.attempt)
-            break
-        key = sel.key
-        _log("key_selected", key_id=key.id, key_name=key.name, provider=provider,
-             model=nr.model, policy=SELECTION_POLICY.value, attempt=controller.attempt,
-             request_id=controller.request_id)
+        # Phase 2A: use Router for model+key selection
+        rtr = _router.get_router()
+        if rtr is None:
+            # fallback to legacy behavior if router not initialized
+            sel = await POOL.select(SELECTION_POLICY, provider=provider)
+            if sel is None:
+                if controller.attempt == 0:
+                    last_err = ProxyError(503, f"no eligible key for provider {provider}")
+                _log("no_eligible_key", provider=provider, request_id=controller.request_id,
+                     attempt=controller.attempt)
+                break
+            key = sel.key
+            selected_model = nr.model
+            selected_provider = provider
+            is_fallback = False
+            reason = "legacy"
+        else:
+            decision = rtr.select_model_and_key(
+                requested_model=requested_model,
+                task_type=task_type,
+                preferred_provider=provider,
+                exclude_key_ids=failed_key_ids,
+            )
+            if decision is None:
+                if controller.attempt == 0:
+                    last_err = ProxyError(503, f"no eligible key for model {requested_model}")
+                _log("no_eligible_key", provider=provider, request_id=controller.request_id,
+                     attempt=controller.attempt, requested_model=requested_model)
+                break
+            key = decision.selected_key
+            selected_model = decision.selected_model
+            selected_provider = decision.provider
+            is_fallback = decision.is_fallback
+            reason = decision.reason
+
+            # Update the normalized request with the selected model
+            nr.model = selected_model
+
+        # out_adapter = 實際 upstream 嘅 adapter（cross-provider fallback 時唔等於 in_adapter）
+        out_adapter = P.get_adapter(selected_provider)
+
+        _log("key_selected", key_id=key.id, key_name=key.name, provider=selected_provider,
+             model=selected_model, policy=SELECTION_POLICY.value, attempt=controller.attempt,
+             request_id=controller.request_id, fallback=is_fallback, fallback_reason=reason)
         own = client is None
-        cl = client or make_client(provider)
+        cl = client or make_client(selected_provider)
         try:
-            path, headers, body = adapter.serialize_request(nr, key.secret)
+            path, headers, body = out_adapter.serialize_request(nr, key.secret)
             resp = await cl.post(path, headers=headers, json=body)
         except Exception as e:
             action = classifier.classify(None, None, e)
@@ -155,9 +309,13 @@ async def handle(provider: str, incoming_body: dict, client: httpx.AsyncClient |
             controller.register_attempt()
             controller.last_action = action
             last_err = ProxyError(502, f"upstream transport error: {e}")
-            _log("request_failure", key_id=key.id, key_name=key.name, provider=provider,
-                 model=nr.model, status=None, action=action.value, category="transport",
-                 error_type=type(e).__name__, request_id=controller.request_id)
+            dur = (time.perf_counter() - _t0) * 1000
+            _metrics.metrics.record(key_id=key.id, key_name=key.name, provider=selected_provider,
+                                     status=None, duration_ms=dur, failure_category="transport")
+            _log("request_failure", key_id=key.id, key_name=key.name, provider=selected_provider,
+                 model=selected_model, status=None, action=action.value, category="transport",
+                 error_type=type(e).__name__, request_id=controller.request_id, fallback=is_fallback)
+            failed_key_ids.add(key.id)
             await asyncio.sleep(controller.backoff())
             continue
         finally:
@@ -166,24 +324,39 @@ async def handle(provider: str, incoming_body: dict, client: httpx.AsyncClient |
 
         if 200 <= resp.status_code < 300:
             await POOL.record_success(key.id)
-            _log("request_success", key_id=key.id, key_name=key.name, provider=provider,
-                 model=nr.model, status=resp.status_code, attempts=controller.attempt + 1,
-                 request_id=controller.request_id)
-            return adapter.format_response(adapter.parse_response(resp.json()))
+            dur = (time.perf_counter() - _t0) * 1000
+            usage = _tokens_from(out_adapter, nr, resp.json())
+            cost = _cost_for(selected_model, usage)
+            _metrics.metrics.record(key_id=key.id, key_name=key.name, provider=selected_provider,
+                                    status=resp.status_code, duration_ms=dur, tokens=usage,
+                                    cost_usd=cost)
+            _log("request_success", key_id=key.id, key_name=key.name, provider=selected_provider,
+                 model=selected_model, status=resp.status_code, attempts=controller.attempt + 1,
+                 request_id=controller.request_id, latency_ms=round(dur, 2), fallback=is_fallback,
+                 cost_usd=round(cost, 6))
+            # Phase 2C-2: 扣 budget，超額即 auto-disable
+            await _charge_budget(key.id, cost)
+            return in_adapter.format_response(out_adapter.parse_response(resp.json()))
 
         # failure path
-        ne = adapter.normalize_error(resp.status_code, resp.text, dict(resp.headers))
+        ne = out_adapter.normalize_error(resp.status_code, resp.text, dict(resp.headers))
         action = classifier.classify(resp.status_code, ne, None)
         await _apply_failure(action, key, ne)
         controller.register_attempt()
         controller.last_action = action
         last_err = ProxyError(resp.status_code, resp.text)
+        dur = (time.perf_counter() - _t0) * 1000
+        _metrics.metrics.record(key_id=key.id, key_name=key.name, provider=selected_provider,
+                                 status=resp.status_code, duration_ms=dur,
+                                 failure_category=ne.category if ne else "unknown")
         # 只記 category（歸一化分類），絕不記 ne.message（可能含 upstream response body）
-        _log("request_failure", key_id=key.id, key_name=key.name, provider=provider,
-             model=nr.model, status=resp.status_code, action=action.value,
-             category=ne.category if ne else "unknown", request_id=controller.request_id)
+        _log("request_failure", key_id=key.id, key_name=key.name, provider=selected_provider,
+                         model=selected_model, status=resp.status_code, action=action.value,
+                         category=ne.category if ne else "unknown", request_id=controller.request_id,
+                         latency_ms=round(dur, 2), fallback=is_fallback)
         if action == P.FailureAction.NO_FAILOVER:
             break  # client error，唔 retry
+        failed_key_ids.add(key.id)
         await asyncio.sleep(controller.backoff())
 
     if last_err:
@@ -192,73 +365,155 @@ async def handle(provider: str, incoming_body: dict, client: httpx.AsyncClient |
 
 
 async def handle_stream(provider: str, incoming_body: dict, client: httpx.AsyncClient | None = None):
-    """Streaming 路徑（B2）：SSE retry boundary。
+    """Streaming 路徑（B2）：SSE retry boundary + Smart Routing（Phase 2A/2B）。
 
     boundary（docs/04-proxy.md §4 / B2 review red line）：
       - 未發出任何 data（只係 connect / headers）→ 可以 retry / failover
       - 已發出第一個 data chunk（stream_started=True）→ 斷線就 terminate + error event，
         絕不透明 cross-key failover（否則 client 會收到兩段唔連貫嘅 completion）
+
+    cross-provider fallback（2B）：
+      - 同 provider → raw SSE passthrough（格式一致）
+      - 跨 provider → 整條 buffer 落嚟，轉碼成 in_adapter（client）格式嘅單一 SSE 完結，
+        唔會夾雜唔同 provider 嘅 SSE 格式
     """
-    adapter = P.get_adapter(provider)
-    nr = adapter.parse_incoming(incoming_body)
+    in_adapter = P.get_adapter(provider)
+    nr = in_adapter.parse_incoming(incoming_body)
     controller = retry.RetryController(request_id=_rid())
     classifier = P.FailureClassifier()
     created = client is None
     cl = client
+    _t0 = time.perf_counter()
+
+    # Phase 2A: track failed key IDs for cross-provider fallback
+    failed_key_ids: set[str] = set()
+    requested_model = nr.model or "auto"
+    task_type = "reasoning" if "o1" in requested_model or "o3" in requested_model or "o4" in requested_model else "chat"
+
     try:
         while controller.can_attempt():
-            sel = await POOL.select(SELECTION_POLICY, provider=provider)
-            if sel is None:
-                _log("no_eligible_key", provider=provider, request_id=controller.request_id,
-                     attempt=controller.attempt, stream=True)
-                yield _sse_error(503, "no eligible key")
-                return
-            key = sel.key
-            _log("key_selected", key_id=key.id, key_name=key.name, provider=provider,
-                 model=nr.model, policy=SELECTION_POLICY.value, attempt=controller.attempt,
-                 request_id=controller.request_id, stream=True)
+            # Phase 2A: use Router for model+key selection
+            rtr = _router.get_router()
+            if rtr is None:
+                # fallback to legacy behavior if router not initialized
+                sel = await POOL.select(SELECTION_POLICY, provider=provider)
+                if sel is None:
+                    _log("no_eligible_key", provider=provider, request_id=controller.request_id,
+                         attempt=controller.attempt, stream=True)
+                    yield _sse_error(503, "no eligible key")
+                    return
+                key = sel.key
+                selected_model = nr.model
+                selected_provider = provider
+                is_fallback = False
+                reason = "legacy"
+            else:
+                decision = rtr.select_model_and_key(
+                    requested_model=requested_model,
+                    task_type=task_type,
+                    preferred_provider=provider,
+                    exclude_key_ids=failed_key_ids,
+                )
+                if decision is None:
+                    _log("no_eligible_key", provider=provider, request_id=controller.request_id,
+                         attempt=controller.attempt, stream=True, requested_model=requested_model)
+                    yield _sse_error(503, f"no eligible key for model {requested_model}")
+                    return
+                key = decision.selected_key
+                selected_model = decision.selected_model
+                selected_provider = decision.provider
+                is_fallback = decision.is_fallback
+                reason = decision.reason
+
+                # Update the normalized request with the selected model
+                nr.model = selected_model
+
+            # out_adapter = 實際 upstream 嘅 adapter
+            out_adapter = P.get_adapter(selected_provider)
+            cross_provider = (selected_provider != provider)
+
+            _log("key_selected", key_id=key.id, key_name=key.name, provider=selected_provider,
+                 model=selected_model, policy=SELECTION_POLICY.value, attempt=controller.attempt,
+                 request_id=controller.request_id, stream=True, fallback=is_fallback, fallback_reason=reason)
             if cl is None:
-                cl = make_client(provider)
-            path, headers, body = adapter.serialize_request(nr, key.secret)
+                cl = make_client(selected_provider)
+            path, headers, body = out_adapter.serialize_request(nr, key.secret)
             try:
                 async with cl.stream("POST", path, headers=headers, json=body) as resp:
                     if resp.status_code != 200:
                         raw = await resp.aread()
                         text = raw.decode("utf-8", "replace")
-                        ne = adapter.normalize_error(resp.status_code, text, dict(resp.headers))
+                        ne = out_adapter.normalize_error(resp.status_code, text, dict(resp.headers))
                         action = classifier.classify(resp.status_code, ne, None)
                         await _apply_failure(action, key, ne)
                         controller.register_attempt()
                         controller.last_action = action
-                        _log("request_failure", key_id=key.id, key_name=key.name, provider=provider,
-                             model=nr.model, status=resp.status_code, action=action.value,
+                        dur = (time.perf_counter() - _t0) * 1000
+                        _metrics.metrics.record(key_id=key.id, key_name=key.name, provider=selected_provider,
+                                                 status=resp.status_code, duration_ms=dur,
+                                                 failure_category=ne.category if ne else "unknown")
+                        _log("request_failure", key_id=key.id, key_name=key.name, provider=selected_provider,
+                             model=selected_model, status=resp.status_code, action=action.value,
                              category=ne.category if ne else "unknown",
-                             request_id=controller.request_id, stream=True)
+                             request_id=controller.request_id, stream=True, latency_ms=round(dur, 2),
+                             fallback=is_fallback)
                         if action == P.FailureAction.NO_FAILOVER:
                             yield _sse_error(resp.status_code, text)
                             return
+                        failed_key_ids.add(key.id)
                         await asyncio.sleep(controller.backoff())
                         continue
-                    async for chunk in resp.aiter_raw():
+                    usage: dict | None = None
+                    if cross_provider:
+                        # 跨 provider → buffer + 轉碼成 client 格式嘅單一 SSE
+                        raw = await resp.aread()
+                        text = raw.decode("utf-8", "replace")
+                        controller.mark_stream_started()  # 我哋自己控制 output stream
+                        yield _buffered_sse(text, out_adapter, in_adapter, selected_model)
+                        # 跨 provider：upstream 係 JSON（非 SSE），直接抽 usage
+                        usage = _usage_from_sse(text, selected_provider)
+                    else:
+                        # 同 provider → 讀完整 body 後按 SSE event 邊界 emit
+                        # （避免 aiter_raw 喺 generator + framework 雙重 consume 嘅 StreamConsumed bug；
+                        #  同時 buffer 落嚟抽 usage）
+                        raw = await resp.aread()
+                        text = raw.decode("utf-8", "replace")
                         controller.mark_stream_started()
-                        yield chunk
-                _log("request_success", key_id=key.id, key_name=key.name, provider=provider,
-                     model=nr.model, status=200, attempts=controller.attempt + 1,
-                     request_id=controller.request_id, stream=True)
+                        for evt in text.split("\n\n"):
+                            evt = evt.strip()
+                            if not evt:
+                                continue
+                            yield (evt + "\n\n").encode("utf-8")
+                        usage = _usage_from_sse(text, selected_provider)
+                dur = (time.perf_counter() - _t0) * 1000
+                cost = _cost_for(selected_model, usage)
+                _metrics.metrics.record(key_id=key.id, key_name=key.name, provider=selected_provider,
+                                         status=200, duration_ms=dur, tokens=usage, cost_usd=cost)
+                _log("request_success", key_id=key.id, key_name=key.name, provider=selected_provider,
+                     model=selected_model, status=200, attempts=controller.attempt + 1,
+                     request_id=controller.request_id, stream=True, latency_ms=round(dur, 2),
+                     fallback=is_fallback, cost_usd=round(cost, 6))
+                # Phase 2C-2: streaming 成功都要扣 budget
+                await _charge_budget(key.id, cost)
                 return  # 整條 stream 成功收尾
             except Exception as e:
                 action = classifier.classify(None, None, e)
                 await _apply_failure(action, key, None)
                 controller.register_attempt()
                 controller.last_action = action
+                dur = (time.perf_counter() - _t0) * 1000
+                _metrics.metrics.record(key_id=key.id, key_name=key.name, provider=selected_provider,
+                                         status=None, duration_ms=dur, failure_category="transport")
                 category = "stream_broken" if controller.stream_started else "transport"
-                _log("request_failure", key_id=key.id, key_name=key.name, provider=provider,
-                     model=nr.model, status=None, action=action.value, category=category,
-                     error_type=type(e).__name__, request_id=controller.request_id, stream=True)
+                _log("request_failure", key_id=key.id, key_name=key.name, provider=selected_provider,
+                     model=selected_model, status=None, action=action.value, category=category,
+                     error_type=type(e).__name__, request_id=controller.request_id, stream=True,
+                     latency_ms=round(dur, 2), fallback=is_fallback)
                 if controller.stream_started:
                     # 已發 data → 唔透明 failover，直接 terminate
                     yield _sse_error(502, f"stream broken after data emitted: {e}")
                     return
+                failed_key_ids.add(key.id)
                 await asyncio.sleep(controller.backoff())
                 continue
     finally:

@@ -33,8 +33,28 @@ def _incoming_anthropic():
     }
 
 
+def _incoming_google():
+    return {
+        "model": "gemini-1.5-pro",
+        "system": "be helpful",
+        "messages": [{"role": "user", "content": "hello"}],
+        "max_tokens": 150,
+        "stream": False,
+        "temperature": 0.3,
+    }
+
+
+def _incoming_custom():
+    return {
+        "model": "custom-model-v1",
+        "messages": [{"role": "user", "content": "test"}],
+        "max_tokens": 500,
+        "temperature": 0.8,
+    }
+
+
 def test_all_adapters_present():
-    assert set(P.ADAPTERS) == {"openai", "anthropic"}
+    assert set(P.ADAPTERS) == {"openai", "anthropic", "google", "custom"}
     for a in P.ADAPTERS.values():
         assert isinstance(a, P.ProviderAdapter)
 
@@ -83,6 +103,59 @@ def test_anthropic_parse_and_format_roundtrip():
     out = a.format_response(nr_out)
     assert out["content"][0]["text"] == "bonjour"
     assert out["stop_reason"] == "end_turn"
+
+
+def test_google_parse_and_format_roundtrip():
+    a = P.ADAPTERS["google"]
+    nr = a.parse_incoming(_incoming_google())
+    assert nr.model == "gemini-1.5-pro"
+    # system 應被抽到 messages 開頭
+    assert nr.messages[0] == {"role": "system", "content": "be helpful"}
+    assert nr.max_tokens == 150
+    assert nr.temperature == 0.3
+
+    path, headers, body = a.serialize_request(nr, "google-key-123")
+    assert path == "/v1beta/models/generateContent"
+    assert headers["x-goog-api-key"] == "google-key-123"
+    assert "contents" in body
+    assert "generationConfig" in body
+    assert body["generationConfig"]["maxOutputTokens"] == 150
+    assert body["generationConfig"]["temperature"] == 0.3
+    # systemInstruction should be present
+    assert "systemInstruction" in body
+
+    raw = {"candidates": [{"content": {"parts": [{"text": "你好"}]}, "finishReason": "STOP"}],
+           "modelVersion": "gemini-1.5-pro",
+           "usageMetadata": {"promptTokenCount": 5, "candidatesTokenCount": 3, "totalTokenCount": 8}}
+    nr_out = a.parse_response(raw)
+    assert nr_out.text == "你好"
+    assert nr_out.usage["prompt_tokens"] == 5
+    assert nr_out.usage["completion_tokens"] == 3
+    out = a.format_response(nr_out)
+    assert out["choices"][0]["message"]["content"] == "你好"
+    assert out["usage"]["prompt_tokens"] == 5
+
+
+def test_custom_parse_and_format_roundtrip():
+    a = P.ADAPTERS["custom"]
+    nr = a.parse_incoming(_incoming_custom())
+    assert nr.model == "custom-model-v1"
+    assert nr.max_tokens == 500
+    assert nr.temperature == 0.8
+
+    path, headers, body = a.serialize_request(nr, "custom-key-456")
+    assert path == "/chat/completions"
+    assert headers["Authorization"] == "Bearer custom-key-456"
+    assert body["model"] == "custom-model-v1"
+
+    raw = {"choices": [{"message": {"content": "custom response"}}],
+           "model": "custom-model-v1",
+           "usage": {"prompt_tokens": 10, "completion_tokens": 5}}
+    nr_out = a.parse_response(raw)
+    assert nr_out.text == "custom response"
+    out = a.format_response(nr_out)
+    assert out["choices"][0]["message"]["content"] == "custom response"
+    assert out["usage"]["completion_tokens"] == 5
 
 
 def test_normalize_error_consistent_across_adapters():

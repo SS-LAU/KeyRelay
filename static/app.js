@@ -1,7 +1,7 @@
 "use strict";
 
 const IDLE_MS = 15 * 60 * 1000;
-const state = { session: null, csrf: null, view: "dashboard", cache: [], idleTimer: null };
+const state = { session: null, csrf: null, role: "viewer", username: "", view: "dashboard", cache: [], idleTimer: null, authMode: "login" };
 
 function el(id) { return document.getElementById(id); }
 
@@ -36,35 +36,51 @@ function startIdle() {
   state.idleTimer = setTimeout(() => { lock(); }, IDLE_MS);
 }
 
-// ---------- 認證 ----------
+// ---------- 認證（Phase 2D: JWT + username） ----------
 function showAuth(setupMode) {
+  state.authMode = setupMode ? "setup" : "login";
+  const modes = el("auth-modes");
+  modes.style.display = "grid";
+  el("mode-login").classList.toggle("active", !setupMode);
+  el("mode-setup").classList.toggle("active", !!setupMode);
+  el("un-field").style.display = setupMode ? "block" : "block";  // login 都要 username
   el("auth-title").textContent = setupMode ? "建立 KeyRelay 鑰驛" : "KeyRelay 鑰驛";
-  el("auth-sub").textContent = setupMode ? "設定主密碼（呢個只會留喺你部機，唔上傳）" : "輸入主密碼以解鎖本地保險庫";
+  el("auth-sub").textContent = setupMode ? "設定管理員帳號（呢個只會留喺你部機，唔上傳）" : "輸入用戶名同主密碼登入";
   el("pw2-field").style.display = setupMode ? "block" : "none";
-  el("auth-btn").textContent = setupMode ? "建立保險庫" : "解鎖";
+  el("un").placeholder = setupMode ? "管理員用戶名（預設 admin）" : "用戶名";
+  el("pw").placeholder = setupMode ? "主密碼（至少 8 字元）" : "主密碼";
+  el("auth-btn").textContent = setupMode ? "建立保險庫" : "登入";
   el("auth-err").textContent = "";
-  el("auth-btn").onclick = setupMode ? doSetup : doUnlock;
+  el("auth-btn").onclick = setupMode ? doSetup : doLogin;
 }
 
+// mode toggle
+el("mode-login")?.addEventListener("click", () => { showAuth(false); });
+el("mode-setup")?.addEventListener("click", () => { showAuth(true); });
+
 async function doSetup() {
-  const pw = el("pw").value, pw2 = el("pw2").value;
+  const un = (el("un").value.trim() || "admin"), pw = el("pw").value, pw2 = el("pw2").value;
   el("auth-err").textContent = "";
   if (pw.length < 8) return el("auth-err").textContent = "主密碼至少 8 個字元";
   if (pw !== pw2) return el("auth-err").textContent = "兩次密碼唔夾";
   try {
-    const r = await api("POST", "/api/setup", { password: pw, confirm: pw2 });
+    const r = await api("POST", "/api/setup", { password: pw, confirm: pw2, username: un });
     state.session = r.session; state.csrf = r.csrf;
-    el("recovery-key-text").textContent = r.recovery_key;
-    el("recovery-modal").style.display = "grid";
+    state.role = r.role || "admin"; state.username = un;
+    if (r.recovery_key) { el("recovery-key-text").textContent = r.recovery_key; el("recovery-modal").style.display = "grid"; }
+    else enterApp();
   } catch (e) { el("auth-err").textContent = e.message; }
 }
 
-async function doUnlock() {
-  const pw = el("pw").value;
+async function doLogin() {
+  const un = el("un").value.trim(), pw = el("pw").value;
   el("auth-err").textContent = "";
+  if (!un) return el("auth-err").textContent = "請輸入用戶名";
+  if (!pw) return el("auth-err").textContent = "請輸入密碼";
   try {
-    const r = await api("POST", "/api/unlock", { password: pw });
+    const r = await api("POST", "/api/login", { username: un, password: pw });
     state.session = r.session; state.csrf = r.csrf;
+    state.role = r.role || "viewer"; state.username = un;
     enterApp();
   } catch (e) { el("auth-err").textContent = e.message; }
 }
@@ -74,9 +90,18 @@ function enterApp() {
   el("screen-app").style.display = "grid";
   el("recovery-modal").style.display = "none";
   startIdle();
+  // 2D: show user identity in sidebar
+  el("user-avatar").textContent = (state.username || "U")[0].toUpperCase();
+  el("user-name").textContent = state.username || "—";
+  const roleEl = el("user-role");
+  roleEl.textContent = state.role.toUpperCase();
+  roleEl.className = "rl-badge " + state.role;
+  // 2D: RBAC — hide admin-only nav items
+  el("nav-users").style.display = state.role === "admin" ? "" : "none";
   switchView("dashboard");
   loadDashboard();
   loadVault();
+  if (state.role === "admin") loadUsers();
 }
 
 // ---------- 視圖 ----------
@@ -86,19 +111,49 @@ function switchView(v) {
   el("view-dashboard").style.display = v === "dashboard" ? "block" : "none";
   el("view-vault").style.display = v === "vault" ? "block" : "none";
   el("view-settings").style.display = v === "settings" ? "block" : "none";
-  const titles = { dashboard: ["儀表板", "概覽"], vault: ["憑證庫", state.cache.length + " 條 key"], settings: ["設定", "備份 / 還原"] };
+  const usersView = el("view-users");
+  if (usersView) usersView.style.display = v === "users" ? "block" : "none";
+  const titles = { dashboard: ["儀表板", "概覽"], vault: ["憑證庫", state.cache.length + " 條 key"], settings: ["設定", "備份 / 還原"], users: ["用戶管理", "管理帳號與角色"] };
   el("view-title").textContent = titles[v][0];
   el("view-crumb").textContent = titles[v][1];
   if (v === "settings") loadProxyConfig();
+  if (v === "users" && state.role === "admin") loadUsers();
 }
 
 async function loadDashboard() {
-  try {
-    const d = await api("GET", "/api/dashboard");
-    el("stat-total").textContent = d.total;
-    el("stat-total-meta").textContent = "本地保管";
-    el("stat-exp").textContent = d.expiring;
-  } catch (e) {}
+ try {
+ const d = await api("GET", "/api/dashboard");
+ el("stat-total").textContent = d.total;
+ el("stat-total-meta").textContent = "本地保管";
+ el("stat-exp").textContent = d.expiring;
+ } catch (e) {}
+
+ // C3: 補打 /api/health + /api/metrics，顯示 proxy 狀態同用量
+ try {
+ const health = await api("GET", "/api/health");
+ const ready = !!health.proxy_ready;
+ el("proxy-status").textContent = ready ? "PROXY READY" : "LOCKED";
+ el("proxy-status").className = "st " + (ready ? "st--active" : "st--danger");
+ el("health-key-count").textContent = health.count ?? 0;
+ } catch (e) { el("proxy-status").textContent = "—"; }
+
+ try {
+ const m = await api("GET", "/api/metrics");
+ el("m-total").textContent = m.total_requests ?? 0;
+ el("m-success").textContent = m.success_count ?? 0;
+ el("m-fail").textContent = m.failure_count ?? 0;
+ const rate = m.success_rate != null ? (m.success_rate * 100).toFixed(1) + "%" : "—";
+ el("m-rate").textContent = rate;
+ const lat = m.latency_ms || {};
+ el("m-p50").textContent = lat.p50 != null ? Math.round(lat.p50) + "ms" : "—";
+ el("m-p95").textContent = lat.p95 != null ? Math.round(lat.p95) + "ms" : "—";
+ const tk = m.tokens || {};
+ el("m-tokens").textContent = (tk.total ?? tk.prompt ?? 0);
+ // Per-provider mini breakdown
+ const prov = m.by_provider || {};
+ const provNames = Object.keys(prov).filter(k => prov[k] && prov[k].requests > 0);
+ el("m-providers").textContent = provNames.join(", ") || "—";
+ } catch (e) {}
 }
 
 function expiryClass(exp) {
@@ -147,6 +202,7 @@ function renderVault() {
       <td><div class="tags">${[c.category, ...(c.tags||[])].map(t=>`<span class="tag">${esc(t)}</span>`).join("")}</div></td>
       <td><span class="keyval">${esc(c.key_hint)}</span></td>
       <td class="exp ${ec}">${esc(expTxt)}</td>
+      <td>${c.owner_name ? `<span class="owner-tag">${esc(c.owner_name)}</span>` : "—"}</td>
       <td><div class="row-act">
         <span class="mini" data-act="reveal" data-id="${c.id}" title="複製">⧉</span>
         <span class="mini" data-act="edit" data-id="${c.id}" title="編輯">✎</span>
@@ -301,7 +357,50 @@ async function rotateProxyTokenOnly() {
   } catch (e) { alert(e.message); }
 }
 
-// ---------- 事件綁定 ----------
+// ---------- Phase 2D：User Management（admin only） ----------
+async function loadUsers() {
+  try {
+    const r = await api("GET", "/api/users");
+    renderUsers(r.users || []);
+  } catch (e) { /* admin-only endpoint may 403 for viewers */ }
+}
+
+function renderUsers(users) {
+  const body = el("users-body");
+  if (!body) return;
+  body.innerHTML = "";
+  if (!users.length) { body.innerHTML = '<tr><td colspan="4" style="color:var(--txt-3);padding:24px;text-align:center">暫無其他用戶。</td></tr>'; return; }
+  for (const u of users) {
+    const tr = document.createElement("tr");
+    const isSelf = u.username === state.username;
+    tr.innerHTML = `
+      <td><div class="name"><span class="user-avatar" style="width:24px;height:24px;font-size:11px">${esc(u.username[0]?.toUpperCase() || "U")}</span>${esc(u.username)}${isSelf ? ' <span style="font-size:10px;color:var(--signal)">（你）</span>' : ""}</div></td>
+      <td><span class="user-role ${u.role}">${esc(u.role.toUpperCase())}</span></td>
+      <td style="color:var(--txt-2);font-size:12.5px">${u.created_at ? esc(u.created_at.slice(0,10)) : "—"}</td>
+      <td>${isSelf ? '<span style="font-size:11px;color:var(--txt-3)">唔可刪除自己</span>' : `<span class="mini" data-del-user="${u.id}" title="刪除用戶" style="cursor:pointer">🗑</span>`}</td>`;
+    body.appendChild(tr);
+  }
+}
+
+async function createUser() {
+  const un = el("new-un").value.trim();
+  const pw = el("new-upw").value;
+  const role = el("new-urole").value;
+  el("user-err").textContent = "";
+  if (!un) return el("user-err").textContent = "用戶名必填";
+  if (pw.length < 8) return el("user-err").textContent = "密碼至少 8 個字元";
+  try {
+    await api("POST", "/api/users", { username: un, password: pw, role });
+    el("new-un").value = ""; el("new-upw").value = "";
+    await loadUsers();
+  } catch (e) { el("user-err").textContent = e.message; }
+}
+
+async function deleteUser(uid) {
+  if (!confirm("確定刪除呢個用戶？佢嘅憑證會變成無主。")) return;
+  try { await api("DELETE", "/api/users/" + uid); await loadUsers(); }
+  catch (e) { alert(e.message); }
+}
 document.querySelectorAll(".nav a").forEach(a => a.onclick = (e) => { e.preventDefault(); switchView(a.dataset.view); });
 document.querySelectorAll(".chip").forEach(c => c.onclick = () => {
   document.querySelectorAll(".chip").forEach(x => x.classList.remove("on"));
@@ -320,6 +419,11 @@ el("reset-btn").onclick = doReset;
 el("pc-copy").onclick = copyClientConfig;
 el("pc-rotate").onclick = rotateProxyTokenOnly;
 el("pc-provider").onchange = (e) => { _pcProvider = e.target.value; };
+el("create-user-btn")?.addEventListener("click", createUser);
+el("users-body")?.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-del-user]");
+  if (t) deleteUser(t.dataset.delUser);
+});
 el("vault-body").onclick = (e) => {
   const t = e.target.closest(".mini"); if (!t) return;
   const id = parseInt(t.dataset.id, 10);

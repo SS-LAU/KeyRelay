@@ -9,14 +9,19 @@
 <body>
 <div class="wrap">
 
-  <!-- ===== 認證（setup / unlock） ===== -->
+  <!-- ===== 認證（setup / login） ===== -->
   <section id="screen-auth" class="auth-screen">
     <div class="ubox" id="auth-box">
       <div class="logo">K</div>
       <h3 id="auth-title">KeyRelay 鑰驛</h3>
       <p id="auth-sub">輸入主密碼以解鎖本地保險庫</p>
-      <div class="field"><input id="pw" type="password" placeholder="主密碼（至少 8 字元）" autocomplete="off" /></div>
-      <div class="field" id="pw2-field" style="display:none"><input id="pw2" type="password" placeholder="再次確認主密碼" autocomplete="off" /></div>
+      <div class="auth-mode" id="auth-modes" style="display:none">
+        <button class="mode-btn active" data-mode="login" id="mode-login">登入</button>
+        <button class="mode-btn" data-mode="setup" id="mode-setup">首次設定</button>
+      </div>
+      <div class="user-field" id="un-field" style="display:none"><input id="un" type="text" placeholder="用戶名" autocomplete="username" /></div>
+      <div class="field"><input id="pw" type="password" placeholder="主密碼（至少 8 字元）" autocomplete="current-password" /></div>
+      <div class="field" id="pw2-field" style="display:none"><input id="pw2" type="password" placeholder="再次確認主密碼" autocomplete="new-password" /></div>
       <div class="err" id="auth-err"></div>
       <button class="btn primary full" id="auth-btn">解鎖</button>
       <div class="touch disabled">🔒 使用 Touch ID 解鎖（1b 推出）</div>
@@ -30,9 +35,16 @@
       <nav class="nav">
         <a href="#" data-view="dashboard" class="active">儀表板</a>
         <a href="#" data-view="vault">憑證庫</a>
+        <a href="#" data-view="users" id="nav-users" style="display:none">用戶管理</a>
         <a href="#" data-view="settings">設定</a>
       </nav>
-      <div class="side-foot"><span class="lock-dot"><span class="d"></span>已解鎖</span></div>
+      <div class="user-identity" id="user-identity">
+        <div class="user-avatar" id="user-avatar">A</div>
+        <div class="user-info">
+          <span class="un" id="user-name">—</span>
+          <span class="rl-badge" id="user-role">—</span>
+        </div>
+      </div>
     </aside>
 
     <section class="main">
@@ -44,11 +56,18 @@
 
       <!-- Dashboard -->
       <div class="view" id="view-dashboard">
-        <div class="cards">
-          <div class="card"><div class="k">KEY 總數</div><div class="v signal" id="stat-total">–</div><div class="meta" id="stat-total-meta"></div></div>
-          <div class="card"><div class="k">快到期（30 日內）</div><div class="v red" id="stat-exp">–</div><div class="meta">含已過期</div></div>
-        </div>
-        <div class="dash-note">Phase 1a 只顯示有數據嘅 2 指標。用量 / 代理健康留 1b。</div>
+ <div class="cards">
+ <div class="card"><div class="k">KEY 總數</div><div class="v signal" id="stat-total">–</div><div class="meta" id="stat-total-meta"></div></div>
+ <div class="card"><div class="k">快到期（30 日內）</div><div class="v red" id="stat-exp">–</div><div class="meta">含已過期</div></div>
+ <div class="card"><div class="k">總請求</div><div class="v" id="m-total">0</div><div class="meta" id="m-rate">成功率：—</div></div>
+ <div class="card"><div class="k">延遲（P50 / P95）</div><div class="v" id="m-p50">—</div><div class="meta" id="m-p95">— · <span id="m-tokens">0</span> tokens</div></div>
+ </div>
+ <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:4px">
+ <span class="st st--encrypt" id="proxy-status">—</span>
+ <span style="font:11px var(--font-mono);color:var(--txt-2)">proxy 狀態 · <span id="health-key-count">0</span> keys 已註册</span>
+ <span style="font:11px var(--font-mono);color:var(--txt-2);margin-left:auto">providers：<span id="m-providers">—</span></span>
+ </div>
+ <div class="dash-note">Phase 1a 顯示 4 指標 + proxy 狀態。延遲 histogram / per-key breakdown 留 1b。</div>
       </div>
 
       <!-- Vault -->
@@ -64,7 +83,7 @@
           <input class="search-inline" id="vault-search" placeholder="搜尋 key / 標籤…" />
         </div>
         <table>
-          <thead><tr><th>名稱</th><th>分類 / 標籤</th><th>Key 值</th><th>到期日</th><th></th></tr></thead>
+          <thead><tr><th>名稱</th><th>分類 / 標籤</th><th>Key 值</th><th>到期日</th><th>擁有者</th><th></th></tr></thead>
           <tbody id="vault-body"></tbody>
         </table>
       </div>
@@ -111,6 +130,30 @@
           <button class="btn primary" id="reset-btn">用 Recovery Key 重置</button>
           <div id="reset-result" class="recovery-result" style="display:none"></div>
         </div>
+      </div>
+
+      <!-- User Management (Phase 2D, admin only) -->
+      <div class="view" id="view-users" style="display:none">
+        <div class="create-user-form">
+          <h4>新增用戶</h4>
+          <p class="muted">建立新用戶帳號。viewer 角色只能睇自己嘅憑證；admin 可管理所有用戶同憑證。</p>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <div class="field" style="flex:1;min-width:140px;margin-top:0"><input id="new-un" placeholder="用戶名" /></div>
+            <div class="field" style="flex:1;min-width:140px;margin-top:0"><input id="new-upw" type="password" placeholder="密碼（≥8 字元）" /></div>
+            <div class="field" style="flex:0 0 120px;margin-top:0">
+              <select id="new-urole" class="sel" style="width:100%">
+                <option value="viewer">Viewer</option>
+                <option value="admin">Admin</option>
+              </select>
+            </div>
+          </div>
+          <div class="err" id="user-err" style="margin-top:8px"></div>
+          <button class="btn primary" id="create-user-btn" style="margin-top:10px;width:fit-content">＋ 建立用戶</button>
+        </div>
+        <table class="user-table" style="margin-top:16px">
+          <thead><tr><th>用戶名</th><th>角色</th><th>建立時間</th><th></th></tr></thead>
+          <tbody id="users-body"></tbody>
+        </table>
       </div>
     </section>
   </section>

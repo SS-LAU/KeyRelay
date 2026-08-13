@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 from .. import db
 from . import engine, provider as P
+from . import router as _router
 
 router = APIRouter()
 
@@ -50,7 +51,13 @@ async def messages(request: Request):
 
 @router.get("/v1/models")
 async def models():
-    # 只返回 explicitly configured provider/model mapping（docs/04-proxy.md §6 語意）
+    # Phase 2A: 動態聚合所有 healthy key 的 model（via Router）
+    rtr = _router.get_router()
+    if rtr is not None:
+        data = rtr.get_available_models()
+        return {"object": "list", "data": data}
+
+    # fallback: legacy static mapping
     rows = db.list_provider_models()
     data = []
     seen = set()

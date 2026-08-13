@@ -6,6 +6,8 @@ DEK 本身用 KEK 包住落碟，KEK 唔留碟；DEK 只存在解鎖後嘅記憶
 import json
 import sqlite3
 import datetime as dt
+from argon2 import low_level
+from argon2.low_level import Type
 
 from . import config, crypto
 
@@ -36,6 +38,7 @@ def init_db():
                 expiry TEXT NOT NULL DEFAULT '',
                 provider TEXT NOT NULL DEFAULT 'openai',
                 models TEXT NOT NULL DEFAULT '[]',
+                owner_id INTEGER,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             )"""
@@ -43,6 +46,20 @@ def init_db():
         # 1b 擴展欄位（idempotent）
         _add_col(c, "credentials", "provider", "TEXT NOT NULL DEFAULT 'openai'")
         _add_col(c, "credentials", "models", "TEXT NOT NULL DEFAULT '[]'")
+        _add_col(c, "credentials", "owner_id", "INTEGER")
+        # Phase 2D-1：多 user
+        c.execute(
+            """CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT NOT NULL UNIQUE,
+                pw_hash TEXT NOT NULL,
+                kek_salt TEXT NOT NULL,
+                enc_dek TEXT NOT NULL,
+                dek_nonce TEXT NOT NULL,
+                role TEXT NOT NULL DEFAULT 'viewer',
+                created_at TEXT NOT NULL
+            )"""
+        )
 
 
 def _add_col(c, table, col, definition):
@@ -146,6 +163,128 @@ def reset_with_recovery(recovery_key: str, new_password: str) -> str:
     return new_rk
 
 
+# ---------- 多 user（Phase 2D-1）----------
+def count_users() -> int:
+    with _conn() as c:
+        row = c.execute("SELECT COUNT(*) AS n FROM users").fetchone()
+    return row["n"] if row else 0
+
+
+def get_user_by_username(username: str):
+    with _conn() as c:
+        return c.execute("SELECT * FROM users WHERE username=?", (username,)).fetchone()
+
+
+def verify_user_password(username: str, password: str) -> bool:
+    u = get_user_by_username(username)
+    if not u:
+        return False
+    try:
+        return low_level.verify_secret(u["pw_hash"], password.encode("utf-8"), type=Type.ID)
+    except Exception:
+        return False
+
+
+def _argon_hash(password: str, salt: bytes) -> str:
+    return low_level.hash_secret(
+        password.encode("utf-8"), salt,
+        time_cost=config.ARGON_TIME_COST,
+        memory_cost=config.ARGON_MEM_COST,
+        parallelism=config.ARGON_PARALLELISM,
+        hash_len=config.ARGON_HASH_LEN,
+        type=Type.ID,
+        version=low_level.ARGON2_VERSION,
+    )
+
+
+def create_user(username: str, password: str, dek: bytes, role: str = "viewer") -> int:
+    """建立 user 並將 vault DEK 用該 user 嘅 KEK 包好落碟（per-user envelope）。"""
+    if get_user_by_username(username):
+        raise RuntimeError("username 已存在")
+    kek_salt = crypto.gen_salt()
+    kek = crypto.derive_kek(password.encode("utf-8"), kek_salt)
+    enc = crypto.aead_encrypt(dek, kek)
+    pw_hash = _argon_hash(password, kek_salt)
+    now = dt.datetime.now(dt.timezone.utc).isoformat()
+    with _conn() as c:
+        cur = c.execute(
+            """INSERT INTO users(username, pw_hash, kek_salt, enc_dek, dek_nonce, role, created_at)
+               VALUES(?,?,?,?,?,?,?)""",
+            (username, pw_hash, crypto._b64(kek_salt), enc["ct"], enc["nonce"], role, now),
+        )
+        return cur.lastrowid
+
+
+def user_dek(username: str, password: str):
+    """驗證密碼並解密出 vault DEK（None = 失敗）。"""
+    u = get_user_by_username(username)
+    if not u:
+        return None
+    try:
+        if not low_level.verify_secret(u["pw_hash"], password.encode("utf-8"), type=Type.ID):
+            return None
+    except Exception:
+        return None
+    kek = crypto.derive_kek(password.encode("utf-8"), crypto._unb64(u["kek_salt"]))
+    try:
+        return crypto.aead_decrypt({"nonce": u["dek_nonce"], "ct": u["enc_dek"]}, kek)
+    except Exception:
+        return None
+
+
+def list_users():
+    with _conn() as c:
+        return [dict(r) for r in c.execute(
+            "SELECT id, username, role, created_at FROM users ORDER BY id").fetchall()]
+
+
+def delete_user(uid: int):
+    with _conn() as c:
+        c.execute("DELETE FROM users WHERE id=?", (uid,))
+
+
+def bootstrap_vault(username: str, password: str, role: str = "admin") -> tuple[str, str]:
+    """首次建立：產生 salt / DEK，建 admin user（DEK 用 admin KEK 包），回傳 (recovery_key, jwt_secret)。"""
+    if is_setup():
+        raise RuntimeError("vault 已存在")
+    salt = crypto.gen_salt()
+    dek = crypto.gen_dek()
+    kek = crypto.derive_kek(password.encode("utf-8"), salt)
+    enc_dek = crypto.aead_encrypt(dek, kek)
+    recovery_key = crypto.gen_recovery_key()
+    recovery_kek = crypto.derive_kek(recovery_key.encode("ascii"), salt)
+    enc_dek_recovery = crypto.aead_encrypt(dek, recovery_kek)
+    recovery_hash = crypto.hash_recovery_key(recovery_key)
+    meta_set("salt", crypto._b64(salt))
+    meta_set("enc_dek", enc_dek["ct"])
+    meta_set("dek_nonce", enc_dek["nonce"])
+    meta_set("enc_dek_recovery", enc_dek_recovery["ct"])
+    meta_set("recovery_nonce", enc_dek_recovery["nonce"])
+    meta_set("recovery_hash", recovery_hash)
+    meta_set("setup_done", "1")
+    # 多 user：admin
+    create_user(username, password, dek, role)
+    # JWT secret
+    import secrets as _secrets
+    jwt_secret = _secrets.token_hex(32)
+    meta_set("jwt_secret", jwt_secret)
+    return recovery_key, jwt_secret
+
+
+def migrate_legacy_vault(old_password: str, username: str = "admin") -> int:
+    """舊單密碼 vault → 2D：用舊主密碼解鎖 DEK，再建 admin user 包好 DEK。回傳 admin user id。"""
+    if count_users() > 0:
+        raise RuntimeError("users 已存在，唔使 migrate")
+    dek = unlock(old_password)
+    if not dek:
+        raise PermissionError("舊主密碼唔啱")
+    uid = create_user(username, old_password, dek, "admin")
+    import secrets as _secrets
+    if not meta_get("jwt_secret"):
+        meta_set("jwt_secret", _secrets.token_hex(32))
+    return uid
+
+
 # ---------- credentials ----------
 def _mask(secret: str) -> str:
     s = secret.strip()
@@ -155,22 +294,35 @@ def _mask(secret: str) -> str:
 
 
 def add_cred(dek: bytes, name: str, category: str, tags: list, secret: str, expiry: str,
-             provider: str = "openai", models: list = None) -> int:
+             provider: str = "openai", models: list = None, owner_id: int = None) -> int:
     enc = crypto.aead_encrypt(secret.encode("utf-8"), dek)
     now = dt.datetime.now(dt.timezone.utc).isoformat()
     with _conn() as c:
         cur = c.execute(
-            """INSERT INTO credentials(name, category, tags, key_hint, enc_secret, secret_nonce, expiry, provider, models, created_at, updated_at)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+            """INSERT INTO credentials(name, category, tags, key_hint, enc_secret, secret_nonce, expiry, provider, models, owner_id, created_at, updated_at)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
             (name, category, json.dumps(tags, ensure_ascii=False), _mask(secret),
-             enc["ct"], enc["nonce"], expiry or "", provider, json.dumps(models or [], ensure_ascii=False), now, now),
+             enc["ct"], enc["nonce"], expiry or "", provider, json.dumps(models or [], ensure_ascii=False),
+             owner_id, now, now),
         )
         return cur.lastrowid
 
 
-def list_creds(dek: bytes, q: str = ""):
+def list_creds(dek: bytes, q: str = "", viewer_id: int = None, is_admin: bool = False):
     with _conn() as c:
-        rows = c.execute("SELECT * FROM credentials ORDER BY updated_at DESC").fetchall()
+        if is_admin or viewer_id is None:
+            rows = c.execute("""
+                SELECT c.*, u.username AS owner_name
+                FROM credentials c LEFT JOIN users u ON c.owner_id = u.id
+                ORDER BY c.updated_at DESC
+            """).fetchall()
+        else:
+            rows = c.execute("""
+                SELECT c.*, u.username AS owner_name
+                FROM credentials c LEFT JOIN users u ON c.owner_id = u.id
+                WHERE c.owner_id=? OR c.owner_id IS NULL
+                ORDER BY c.updated_at DESC
+            """, (viewer_id,)).fetchall()
     out = []
     for r in rows:
         d = dict(r)
@@ -194,15 +346,21 @@ def get_secret(dek: bytes, cred_id: int) -> str:
 
 
 def update_cred(dek: bytes, cred_id: int, name: str, category: str, tags: list, secret: str, expiry: str,
-                provider: str = "openai", models: list = None):
+                provider: str = "openai", models: list = None, owner_id: int = None):
     enc = crypto.aead_encrypt(secret.encode("utf-8"), dek)
     now = dt.datetime.now(dt.timezone.utc).isoformat()
+    if owner_id is None:
+        # 保留原有 owner
+        with _conn() as c:
+            cur = c.execute("SELECT owner_id FROM credentials WHERE id=?", (cred_id,)).fetchone()
+            owner_id = cur["owner_id"] if cur else None
     with _conn() as c:
         c.execute(
-            """UPDATE credentials SET name=?, category=?, tags=?, key_hint=?, enc_secret=?, secret_nonce=?, expiry=?, provider=?, models=?, updated_at=?
+            """UPDATE credentials SET name=?, category=?, tags=?, key_hint=?, enc_secret=?, secret_nonce=?, expiry=?, provider=?, models=?, owner_id=?, updated_at=?
                WHERE id=?""",
             (name, category, json.dumps(tags, ensure_ascii=False), _mask(secret),
-             enc["ct"], enc["nonce"], expiry or "", provider, json.dumps(models or [], ensure_ascii=False), now, cred_id),
+             enc["ct"], enc["nonce"], expiry or "", provider, json.dumps(models or [], ensure_ascii=False),
+             owner_id, now, cred_id),
         )
 
 

@@ -7,7 +7,7 @@ F2   喺 test_proxy 已經驗證 proxy token constant-time；recovery key 改用
 """
 import time
 
-from server.main import app, SESSIONS
+from server.main import app
 from server import db, config
 from server.proxy import provider
 
@@ -37,25 +37,31 @@ def test_backup_roundtrip_preserves_provider_models(client):
     assert c["models"] == ["claude-sonnet-4-0", "claude-opus-4-0"]
 
 
-# ---------------- F11：活動中刷新 idle expiry ----------------
-def test_idle_refresh_on_activity(client, monkeypatch):
-    t0 = 1_000_000.0
-    clock = [t0]
-    monkeypatch.setattr(time, "time", lambda: clock[0])
-
-    # setup 喺 fake clock 下跑 → expiry = t0 + IDLE_TIMEOUT
+# ---------------- F11（2D 改版）：JWT 認證完整性 ----------------
+def test_jwt_auth_integrity(client):
     s = _setup(client)
-    tok = s["session"]
-    assert SESSIONS[tok]["expiry"] == t0 + config.IDLE_TIMEOUT
-
-    # 過咗 100s，做一個 authenticated request（活躍）
-    clock[0] = t0 + 100
-    r = client.get("/api/dashboard", headers=_admin_headers(s))
+    hdr = _admin_headers(s)
+    # 合法 JWT → 200
+    r = client.get("/api/dashboard", headers=hdr)
     assert r.status_code == 200
+    # /api/me 反映 admin 角色
+    me = client.get("/api/me", headers=hdr)
+    assert me.status_code == 200 and me.json()["role"] == "admin"
 
-    # expiry 應被刷新到 (t0+100) + IDLE_TIMEOUT，嚴格比原本遲
-    assert SESSIONS[tok]["expiry"] == (t0 + 100) + config.IDLE_TIMEOUT
-    assert SESSIONS[tok]["expiry"] > t0 + config.IDLE_TIMEOUT
+    # 垃圾 token → 401
+    bad = dict(hdr)
+    bad["X-Session-Token"] = "not.a.jwt"
+    r2 = client.get("/api/dashboard", headers=bad)
+    assert r2.status_code == 401
+
+    # 缺 token（但有正確 Origin，避開 origin guard）→ 401
+    r3 = client.get("/api/dashboard", headers={"Origin": "http://127.0.0.1:18317"})
+    assert r3.status_code == 401
+
+    # 未解鎖（lock 後） → 401（JWT 有效但 vault locked）
+    client.post("/api/lock", headers=hdr)
+    r4 = client.get("/api/dashboard", headers=hdr)
+    assert r4.status_code == 401
 
 
 # ---------------- F37：classify_status 成功/錯誤分類 ----------------

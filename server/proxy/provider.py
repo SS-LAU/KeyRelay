@@ -311,10 +311,188 @@ class AnthropicAdapter(ProviderAdapter):
         return ["claude-sonnet-4-0", "claude-opus-4-0"]
 
 
+# ---------------- Google (Gemini) adapter ----------------
+class GoogleAdapter(ProviderAdapter):
+    """Google Generative Language API (Gemini) adapter.
+    
+    API format: https://ai.google.dev/gemini-api/docs/models/gemini
+    Endpoint: /v1beta/models/{model}:generateContent
+    Auth: x-goog-api-key header
+    """
+    name = "google"
+
+    def auth_header(self, secret: str) -> dict:
+        return {"x-goog-api-key": secret, "Content-Type": "application/json"}
+
+    def parse_incoming(self, body: dict) -> NormalizedRequest:
+        # Client sends OpenAI-compatible format; we convert to internal
+        messages = list(body.get("messages", []))
+        system = body.get("system")
+        if system:
+            messages = [{"role": "system", "content": system}] + messages
+        return NormalizedRequest(
+            model=body.get("model", ""),
+            messages=messages,
+            stream=bool(body.get("stream", False)),
+            max_tokens=int(body.get("max_tokens") or 1024),
+            temperature=float(body.get("temperature", 1.0)),
+            extra={k: v for k, v in body.items()
+                   if k not in ("model", "messages", "system", "stream", "max_tokens", "temperature")},
+        )
+
+    def serialize_request(self, nr: NormalizedRequest, secret: str) -> tuple[str, dict, dict]:
+        headers = self.auth_header(secret)
+        # Google format: contents array with parts
+        contents = []
+        for m in nr.messages:
+            role = m.get("role", "user")
+            content = m.get("content", "")
+            if role == "system":
+                # Google puts system in systemInstruction, not contents
+                continue
+            # Map roles: user/user, assistant/model
+            gr = "model" if role == "assistant" else "user"
+            contents.append({"role": gr, "parts": [{"text": content}]})
+        
+        # System instruction
+        system_instruction = None
+        for m in nr.messages:
+            if m.get("role") == "system":
+                system_instruction = {"parts": [{"text": m.get("content", "")}]}
+                break
+        
+        body = {
+            "contents": contents,
+            "generationConfig": {
+                "maxOutputTokens": nr.max_tokens,
+                "temperature": nr.temperature,
+            },
+            **nr.extra,
+        }
+        if system_instruction:
+            body["systemInstruction"] = system_instruction
+            
+        return "/v1beta/models/generateContent", headers, body
+
+    def parse_response(self, raw: dict) -> NormalizedResponse:
+        # Google response: candidates[0].content.parts[0].text
+        text = ""
+        try:
+            candidates = raw.get("candidates", [])
+            if candidates:
+                parts = candidates[0].get("content", {}).get("parts", [])
+                text = "".join(p.get("text", "") for p in parts)
+        except (KeyError, IndexError, TypeError):
+            text = ""
+        
+        usage = raw.get("usageMetadata")
+        if usage:
+            usage = {
+                "prompt_tokens": usage.get("promptTokenCount", 0),
+                "completion_tokens": usage.get("candidatesTokenCount", 0),
+                "total_tokens": usage.get("totalTokenCount", 0),
+            }
+        
+        return NormalizedResponse(
+            text=text,
+            model=raw.get("modelVersion", ""),
+            usage=usage,
+            finish_reason=raw.get("candidates", [{}])[0].get("finishReason"),
+            raw=raw,
+        )
+
+    def format_response(self, nr: NormalizedResponse) -> dict:
+        # Return OpenAI-compatible format for client
+        return {
+            "id": "kv-" + nr.model,
+            "object": "chat.completion",
+            "model": nr.model,
+            "choices": [{
+                "index": 0,
+                "message": {"role": "assistant", "content": nr.text},
+                "finish_reason": nr.finish_reason or "stop",
+            }],
+            "usage": nr.usage or {},
+        }
+
+    def default_models(self) -> list[str]:
+        return ["gemini-1.5-pro", "gemini-1.5-flash", "gemini-2.0-flash-exp"]
+
+
+# ---------------- Custom (OpenAI-compatible) adapter ----------------
+class CustomAdapter(ProviderAdapter):
+    """Custom OpenAI-compatible endpoint adapter.
+    
+    For user-hosted or third-party OpenAI-compatible APIs (SiliconFlow, Together, etc.).
+    Uses same protocol as OpenAI but allows custom base URL via config.
+    """
+    name = "custom"
+
+    def auth_header(self, secret: str) -> dict:
+        return {"Authorization": f"Bearer {secret}", "Content-Type": "application/json"}
+
+    def parse_incoming(self, body: dict) -> NormalizedRequest:
+        # Same as OpenAI
+        return NormalizedRequest(
+            model=body.get("model", ""),
+            messages=body.get("messages", []),
+            stream=bool(body.get("stream", False)),
+            max_tokens=int(body.get("max_tokens") or body.get("max_completion_tokens") or 1024),
+            temperature=float(body.get("temperature", 1.0)),
+            extra={k: v for k, v in body.items()
+                   if k not in ("model", "messages", "stream", "max_tokens", "max_completion_tokens", "temperature")},
+        )
+
+    def serialize_request(self, nr: NormalizedRequest, secret: str) -> tuple[str, dict, dict]:
+        headers = self.auth_header(secret)
+        body = {
+            "model": nr.model,
+            "messages": nr.messages,
+            "stream": nr.stream,
+            "max_tokens": nr.max_tokens,
+            "temperature": nr.temperature,
+            **nr.extra,
+        }
+        return "/chat/completions", headers, body
+
+    def parse_response(self, raw: dict) -> NormalizedResponse:
+        # Same as OpenAI
+        try:
+            text = raw["choices"][0]["message"]["content"]
+        except (KeyError, IndexError, TypeError):
+            text = ""
+        return NormalizedResponse(
+            text=text or "",
+            model=raw.get("model", ""),
+            usage=raw.get("usage"),
+            finish_reason=(raw.get("choices") or [{}])[0].get("finish_reason"),
+            raw=raw,
+        )
+
+    def format_response(self, nr: NormalizedResponse) -> dict:
+        # Same as OpenAI
+        return {
+            "id": "kv-" + nr.model,
+            "object": "chat.completion",
+            "model": nr.model,
+            "choices": [{
+                "index": 0,
+                "message": {"role": "assistant", "content": nr.text},
+                "finish_reason": nr.finish_reason or "stop",
+            }],
+            "usage": nr.usage or {},
+        }
+
+    def default_models(self) -> list[str]:
+        return ["auto"]
+
+
 # ---------------- registry ----------------
 ADAPTERS = {
     "openai": OpenAIAdapter(),
     "anthropic": AnthropicAdapter(),
+    "google": GoogleAdapter(),
+    "custom": CustomAdapter(),
 }
 
 

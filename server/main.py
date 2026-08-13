@@ -16,8 +16,10 @@ from pydantic import BaseModel
 
 from . import config, db
 from .proxy import engine, routes
+from .proxy import budget as _budget
 from . import crypto
 from . import configgen
+from . import jwt as _jwt
 
 db.init_db()
 
@@ -30,8 +32,8 @@ app = FastAPI(title="KeyRelay 鑰驛")
 
 app.include_router(routes.router)
 
-# session_token -> {expiry, dek, csrf}
-SESSIONS = {}
+# Phase 2D-1：vault 解鎖後嘅 DEK（記憶體；lock 清走）。JWT 只認身份，DEK 留 server。
+UNLOCKED = {"dek": None}
 
 
 # ---------------- Proxy 防護（/v1/*）：loopback → auth(401) → state(503) → route ----------------
@@ -44,8 +46,14 @@ async def proxy_guard(request: Request, call_next):
     if host not in ("127.0.0.1", "::1", "::ffff:127.0.0.1") and request.url.hostname not in ("127.0.0.1", "localhost"):
         return JSONResponse(status_code=403, content={"error": "proxy 只接受 loopback"})
     # (2) auth：錯/缺 token → 401（必先於 503，避免洩漏 LOCK 狀態）
+    # proxy token 接受兩個 header：
+    #   Authorization: Bearer <token>   （OpenAI-compatible client / curl）
+    #   x-api-key: <token>             （Anthropic SDK / Claude Code 用呢個 header 帶 key）
+    # 兩者都係同一條 proxy token、同一個 constant-time verify，安全性等價。
     auth = request.headers.get("authorization", "")
     token = auth[len("Bearer "):] if auth.lower().startswith("bearer ") else ""
+    if not token:
+        token = request.headers.get("x-api-key", "")
     if not token or not engine.verify_proxy_token(token):
         return JSONResponse(status_code=401, content={"error": "invalid or missing proxy token"})
     # (3) vault state：valid token + LOCKED → 503
@@ -66,26 +74,47 @@ async def origin_guard(request: Request, call_next):
 
 
 def _auth(request: Request) -> bytes:
-    token = request.headers.get("X-Session-Token")
-    csrf = request.headers.get("X-CSRF-Token")
-    if not token or token not in SESSIONS:
-        raise HTTPException(status_code=401, detail="未解鎖或 session 過期")
-    s = SESSIONS[token]
-    if time.time() > s["expiry"]:
-        SESSIONS.pop(token, None)
-        raise HTTPException(status_code=401, detail="session 過期，請重新解鎖")
-    if not csrf or csrf != s["csrf"]:
-        raise HTTPException(status_code=403, detail="CSRF token 唔啱")
-    # 活動中刷新 idle 計時（F11/F27：舊版 expiry 喺 unlock 時定死、唔會因活動延長 →
-    # 活躍用家 15 分鐘硬被鎖；server 係 idle authority，前端 mousemove 重置 timer 無效）。
-    s["expiry"] = time.time() + config.IDLE_TIMEOUT
-    return s["dek"]
+    """驗證 JWT（Phase 2D-1），返 DEK（bytes）。身份放 request.state.uid / request.state.role。"""
+    auth = request.headers.get("authorization", "")
+    token = auth[len("Bearer "):] if auth.lower().startswith("bearer ") else ""
+    if not token:
+        token = request.headers.get("X-Session-Token", "")
+    if not token:
+        raise HTTPException(status_code=401, detail="未登入或 token 缺")
+    try:
+        claims = _jwt.verify(token, _jwt.get_secret())
+    except Exception:
+        raise HTTPException(status_code=401, detail="JWT 無效或過期")
+    if UNLOCKED["dek"] is None:
+        raise HTTPException(status_code=401, detail="vault 未解鎖")
+    request.state.uid = claims["sub"]
+    request.state.role = claims.get("role", "viewer")
+    return UNLOCKED["dek"]
+
+
+def _require_admin(request: Request) -> bytes:
+    dek = _auth(request)
+    if request.state.role != "admin":
+        raise HTTPException(status_code=403, detail="需要 admin 權限")
+    return dek
 
 
 # ---------------- 請求體 ----------------
 class SetupReq(BaseModel):
     password: str
     confirm: str
+    username: str = "admin"
+
+
+class LoginReq(BaseModel):
+    username: str
+    password: str
+
+
+class CreateUserReq(BaseModel):
+    username: str
+    password: str
+    role: str = "viewer"
 
 
 class UnlockReq(BaseModel):
@@ -100,6 +129,7 @@ class CredReq(BaseModel):
     expiry: str = ""
     provider: str = "openai"
     models: list = []
+    owner_id: Optional[int] = None  # 管理員指定 owner；一般 user 唔填（用自己）
 
 
 class ResetReq(BaseModel):
@@ -115,47 +145,89 @@ def api_status():
 
 @app.post("/api/setup")
 def api_setup(req: SetupReq):
-    if db.is_setup():
+    if db.is_setup() and db.count_users() > 0:
         raise HTTPException(status_code=400, detail="vault 已經建立過")
     if len(req.password) < 8:
         raise HTTPException(status_code=400, detail="主密碼至少 8 個字元")
     if req.password != req.confirm:
         raise HTTPException(status_code=400, detail="兩次密碼唔夾")
-    recovery_key = db.create_vault(req.password)
-    token = secrets.token_hex(32)
-    csrf = secrets.token_hex(32)
-    # DEK 唔留碟，只擺記憶體 session
-    dek = db.unlock(req.password)
-    SESSIONS[token] = {"expiry": time.time() + config.IDLE_TIMEOUT, "dek": dek, "csrf": csrf}
-    # 生成 proxy token（只顯一次）：plaintext 回應、hash 落碟、唔存 plaintext
+    if db.is_setup():
+        # 舊單密碼 vault → 2D migrate：用舊主密碼解鎖 DEK，建 admin user
+        try:
+            admin_id = db.migrate_legacy_vault(req.password, req.username)
+        except PermissionError:
+            raise HTTPException(status_code=401, detail="舊主密碼唔啱")
+        dek = db.user_dek(req.username, req.password)
+        recovery_key = None
+    else:
+        recovery_key, _jsecret = db.bootstrap_vault(req.username, req.password, role="admin")
+        admin_id = db.get_user_by_username(req.username)["id"]
+        dek = db.user_dek(req.username, req.password)
+    # proxy token（只顯一次）：plaintext 回應、hash 落碟
     proxy_plain, proxy_hash = crypto.gen_proxy_token()
     db.set_proxy_token_hash(proxy_hash)
+    UNLOCKED["dek"] = dek
     engine.set_unlocked()
     engine.refresh_pool(dek)
-    return {"session": token, "csrf": csrf, "recovery_key": recovery_key,
-            "proxy_token": proxy_plain}
+    token = _jwt.create({"sub": admin_id, "role": "admin"}, _jwt.get_secret())
+    # 全新 bootstrap 分支 recovery_key 有值；migrate 分支已 explicit 設 None（舊 vault 無 recovery key）
+    return {"session": token, "csrf": token, "recovery_key": recovery_key,
+            "proxy_token": proxy_plain, "role": "admin"}
 
 
-@app.post("/api/unlock")
-def api_unlock(req: UnlockReq):
+@app.post("/api/login")
+def api_login(req: LoginReq):
     if not db.is_setup():
         raise HTTPException(status_code=400, detail="vault 未建立，請先 setup")
-    dek = db.unlock(req.password)
+    dek = db.user_dek(req.username, req.password)
     if not dek:
-        raise HTTPException(status_code=401, detail="主密碼唔啱")
-    token = secrets.token_hex(32)
-    csrf = secrets.token_hex(32)
-    SESSIONS[token] = {"expiry": time.time() + config.IDLE_TIMEOUT, "dek": dek, "csrf": csrf}
+        raise HTTPException(status_code=401, detail="用戶名或密碼唔啱")
+    u = db.get_user_by_username(req.username)
+    UNLOCKED["dek"] = dek
     engine.set_unlocked()
     engine.refresh_pool(dek)
-    return {"session": token, "csrf": csrf}
+    token = _jwt.create({"sub": u["id"], "role": u["role"]}, _jwt.get_secret())
+    return {"session": token, "csrf": token, "role": u["role"]}
 
 
 @app.post("/api/lock")
-def api_lock(request: Request, dek: bytes = Depends(_auth)):
-    token = request.headers.get("X-Session-Token")
-    SESSIONS.pop(token, None)
+def api_lock(dek: bytes = Depends(_auth)):
+    UNLOCKED["dek"] = None
     engine.lock()  # 清 KeyPool 明文、vault → LOCKED（valid token + locked → 503 仍然成立）
+    return {"ok": True}
+
+
+@app.get("/api/me")
+def api_me(request: Request, dek: bytes = Depends(_auth)):
+    return {"uid": request.state.uid, "role": request.state.role}
+
+
+@app.get("/api/users")
+def api_users_list(_admin=Depends(_require_admin)):
+    return {"users": db.list_users()}
+
+
+@app.post("/api/users")
+def api_users_create(req: CreateUserReq, _admin=Depends(_require_admin)):
+    if len(req.password) < 8:
+        raise HTTPException(status_code=400, detail="密碼至少 8 個字元")
+    if req.role not in ("admin", "viewer"):
+        raise HTTPException(status_code=400, detail="role 必須係 admin 或 viewer")
+    dek = UNLOCKED["dek"]
+    if not dek:
+        raise HTTPException(status_code=400, detail="vault 未解鎖")
+    try:
+        uid = db.create_user(req.username, req.password, dek, req.role)
+    except RuntimeError:
+        raise HTTPException(status_code=400, detail="username 已存在")
+    return {"id": uid, "username": req.username, "role": req.role}
+
+
+@app.delete("/api/users/{uid}")
+def api_users_delete(uid: int, _admin=Depends(_require_admin)):
+    if db.count_users() <= 1:
+        raise HTTPException(status_code=400, detail="最後一個 user 唔可以刪")
+    db.delete_user(uid)
     return {"ok": True}
 
 
@@ -201,21 +273,70 @@ def api_health(dek: bytes = Depends(_auth)):
     }
 
 
+@app.get("/api/metrics")
+def api_metrics(dek: bytes = Depends(_auth)):
+    # C1 Metrics snapshot（observability / dashboard data source）
+    snap = engine.proxy_metrics()
+    # Phase 2C-2：附 budget 狀態
+    snap["budget"] = _budget.tracker.state()
+    return snap
+
+
+@app.get("/api/budget")
+def api_budget(dek: bytes = Depends(_auth)):
+    # 合併 key 名（POOL）畀前端顯示
+    name_by_id = {k.id: k.name for k in engine.POOL.get_all_keys()}
+    state = _budget.tracker.state()
+    for s in state:
+        s["key_name"] = name_by_id.get(s["key_id"], f"key#{s['key_id']}")
+    return {"budgets": state}
+
+
+class BudgetReq(BaseModel):
+    key_id: int
+    limit_usd: float
+
+
+@app.post("/api/budget")
+def api_budget_set(req: BudgetReq, dek: bytes = Depends(_require_admin)):
+    _budget.tracker.set_budget(req.key_id, req.limit_usd)
+    return {"ok": True, "key_id": req.key_id, "limit_usd": req.limit_usd}
+
+
+def _owns(cid: int, uid: int, role: str) -> bool:
+    """admin 擁有全部；viewer 只擁有自己嘅 key。"""
+    if role == "admin":
+        return True
+    with db._conn() as c:
+        row = c.execute("SELECT owner_id FROM credentials WHERE id=?", (cid,)).fetchone()
+    if not row:
+        return False
+    return row["owner_id"] == uid
+
+
 @app.get("/api/vault")
-def api_vault_list(q: str = "", dek: bytes = Depends(_auth)):
-    return {"items": db.list_creds(dek, q)}
+def api_vault_list(request: Request, q: str = "", dek: bytes = Depends(_auth)):
+    is_admin = request.state.role == "admin"
+    return {"items": db.list_creds(dek, q, viewer_id=request.state.uid, is_admin=is_admin)}
 
 
 @app.post("/api/vault")
-def api_vault_add(req: CredReq, dek: bytes = Depends(_auth)):
+def api_vault_add(request: Request, req: CredReq, dek: bytes = Depends(_auth)):
+    # owner：admin 可指定 owner_id，否則歸自己
+    if request.state.role == "admin" and req.owner_id is not None:
+        owner = req.owner_id
+    else:
+        owner = request.state.uid
     cid = db.add_cred(dek, req.name, req.category, req.tags, req.secret, req.expiry,
-                     req.provider, req.models)
+                     req.provider, req.models, owner_id=owner)
     engine.refresh_pool(dek)
     return {"id": cid}
 
 
 @app.get("/api/vault/{cid}/secret")
-def api_vault_secret(cid: int, dek: bytes = Depends(_auth)):
+def api_vault_secret(request: Request, cid: int, dek: bytes = Depends(_auth)):
+    if not _owns(cid, request.state.uid, request.state.role):
+        raise HTTPException(status_code=403, detail="唔係你嘅 key")
     try:
         return {"secret": db.get_secret(dek, cid)}
     except LookupError:
@@ -223,7 +344,9 @@ def api_vault_secret(cid: int, dek: bytes = Depends(_auth)):
 
 
 @app.put("/api/vault/{cid}")
-def api_vault_update(cid: int, req: CredReq, dek: bytes = Depends(_auth)):
+def api_vault_update(request: Request, cid: int, req: CredReq, dek: bytes = Depends(_auth)):
+    if not _owns(cid, request.state.uid, request.state.role):
+        raise HTTPException(status_code=403, detail="唔係你嘅 key")
     secret = req.secret
     if not secret:
         # 編輯時留空 secret = 保留原有
@@ -231,14 +354,17 @@ def api_vault_update(cid: int, req: CredReq, dek: bytes = Depends(_auth)):
             secret = db.get_secret(dek, cid)
         except LookupError:
             raise HTTPException(status_code=404, detail="搵唔到")
+    owner = req.owner_id if (request.state.role == "admin" and req.owner_id is not None) else None
     db.update_cred(dek, cid, req.name, req.category, req.tags, secret, req.expiry,
-                   req.provider, req.models)
+                   req.provider, req.models, owner_id=owner)
     engine.refresh_pool(dek)
     return {"ok": True}
 
 
 @app.delete("/api/vault/{cid}")
-def api_vault_delete(cid: int, dek: bytes = Depends(_auth)):
+def api_vault_delete(request: Request, cid: int, dek: bytes = Depends(_auth)):
+    if not _owns(cid, request.state.uid, request.state.role):
+        raise HTTPException(status_code=403, detail="唔係你嘅 key")
     db.delete_cred(cid)
     engine.refresh_pool(dek)
     return {"ok": True}

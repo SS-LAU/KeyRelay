@@ -21,11 +21,17 @@ import server.proxy.engine as engine
 # 確保每個 test 前狀態乾淨
 def clean_state():
     engine.lock()
+    import server.main as _m
+    _m.UNLOCKED["dek"] = None
     db.set_proxy_token_hash(None)
-    # 清晒 credentials
+    # 清晒 credentials + users + meta
     with db._conn() as c:
         c.execute("DELETE FROM credentials")
-        c.execute("DELETE FROM vault_meta WHERE key IN ('setup_done','enc_dek','dek_nonce','enc_dek_recovery','recovery_nonce','recovery_hash','salt','proxy_token_hash')")
+        c.execute("DELETE FROM users")
+        c.execute("DELETE FROM vault_meta")
+    # Reset metrics
+    import server.proxy.metrics as _metrics
+    _metrics.metrics.reset()
 
 
 import pytest

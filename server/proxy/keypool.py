@@ -275,6 +275,11 @@ class KeyPool:
     def health_by_id(self, now: float | None = None) -> dict:
         return {k.id: k.to_health_dict(now) for k in self._keys}
 
+    # ---------------- Router support（Phase 2A）----------------
+    def get_all_keys(self) -> list[Key]:
+        """返回所有 key（包括 disabled/cooldown），供 Router 做進階 filtering。"""
+        return list(self._keys)
+
 
 def resolve_cooldown_seconds(retry_after: float | None, provider: str) -> float:
     """Cooldown 時長來源優先序（docs/04-proxy.md §3 / B3）：

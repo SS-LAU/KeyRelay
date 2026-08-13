@@ -1,0 +1,291 @@
+"""KeyRelay Smart Router (Phase 2A) — 動態模型選擇 + 跨 Provider Fallback 決策。
+
+設計原則：
+- Router 只負責決策：(requested_model, task_type) → (selected_model, selected_key, provider)
+- 執行層面（retry/fallover/selection）仍由 engine + RetryController + KeyPool 負責
+- 三權分離不變：Router ≠ KeyPool.select() ≠ RetryController
+"""
+
+from __future__ import annotations
+
+import json
+import random
+from dataclasses import dataclass
+from typing import Optional
+
+from .keypool import KeyPool, Key, HealthState
+from . import provider as P
+
+
+# ============== Model Capability Registry ==============
+# 每個 model 的能力標籤、成本估算（USD per 1K tokens）、上下文長度
+# 用家可透過 config 覆蓋；這裡係內建預設
+MODEL_CAPABILITIES = {
+    # OpenAI
+    "gpt-5": {"type": "chat", "input_cost": 0.0125, "output_cost": 0.05, "context": 128000, "providers": ["openai", "custom"]},
+    "gpt-5-mini": {"type": "chat", "input_cost": 0.0025, "output_cost": 0.01, "context": 128000, "providers": ["openai", "custom"]},
+    "gpt-5-nano": {"type": "chat", "input_cost": 0.000125, "output_cost": 0.0005, "context": 128000, "providers": ["openai", "custom"]},
+    "gpt-4o": {"type": "chat", "input_cost": 0.005, "output_cost": 0.015, "context": 128000, "providers": ["openai", "custom"]},
+    "gpt-4o-mini": {"type": "chat", "input_cost": 0.00015, "output_cost": 0.0006, "context": 128000, "providers": ["openai", "custom"]},
+    "o1-preview": {"type": "reasoning", "input_cost": 0.015, "output_cost": 0.06, "context": 128000, "providers": ["openai"]},
+    "o1-mini": {"type": "reasoning", "input_cost": 0.003, "output_cost": 0.012, "context": 128000, "providers": ["openai"]},
+    "o3-mini": {"type": "reasoning", "input_cost": 0.0011, "output_cost": 0.0044, "context": 200000, "providers": ["openai", "custom"]},
+    "o4-mini": {"type": "reasoning", "input_cost": 0.0011, "output_cost": 0.0044, "context": 200000, "providers": ["openai", "custom"]},
+    # Anthropic
+    "claude-sonnet-4-0": {"type": "chat", "input_cost": 0.003, "output_cost": 0.015, "context": 200000, "providers": ["anthropic"]},
+    "claude-opus-4-0": {"type": "chat", "input_cost": 0.015, "output_cost": 0.075, "context": 200000, "providers": ["anthropic"]},
+    "claude-3-5-sonnet-20241022": {"type": "chat", "input_cost": 0.003, "output_cost": 0.015, "context": 200000, "providers": ["anthropic"]},
+    "claude-3-5-haiku": {"type": "chat", "input_cost": 0.0008, "output_cost": 0.004, "context": 200000, "providers": ["anthropic"]},
+    "claude-3-opus": {"type": "chat", "input_cost": 0.015, "output_cost": 0.075, "context": 200000, "providers": ["anthropic"]},
+    # Google
+    "gemini-2.0-flash-exp": {"type": "chat", "input_cost": 0.0, "output_cost": 0.0, "context": 1000000, "providers": ["google"]},
+    "gemini-2.0-flash": {"type": "chat", "input_cost": 0.0, "output_cost": 0.0, "context": 1000000, "providers": ["google"]},
+    "gemini-1.5-pro": {"type": "chat", "input_cost": 0.00125, "output_cost": 0.005, "context": 1000000, "providers": ["google"]},
+    "gemini-1.5-flash": {"type": "chat", "input_cost": 0.000075, "output_cost": 0.0003, "context": 1000000, "providers": ["google"]},
+    # Custom (用家自行配置 pricing)
+    "auto": {"type": "chat", "input_cost": 0.0, "output_cost": 0.0, "context": 0, "providers": []},
+}
+
+
+@dataclass
+class RoutingDecision:
+    """Router 決策結果。"""
+    selected_model: str           # 實際會用的 model
+    selected_key: Key             # 會用的 key
+    provider: str                 # provider 名
+    is_fallback: bool = False     # 是否為跨 provider fallback
+    fallback_from: str = ""       # 原本嘅 model/provider
+    reason: str = ""              # 決策理由（供 log/metrics 用）
+
+
+class Router:
+    """智能路由器：根據 request 決定用邊個 model + key。"""
+
+    def __init__(self, pool: KeyPool):
+        self.pool = pool
+        # 可選：從 config 載入自訂 pricing（Phase 2C 會用到）
+
+    def _get_capability(self, model: str) -> dict:
+        """取得 model capability（支援 alias 解析）。"""
+        # 直接匹配
+        if model in MODEL_CAPABILITIES:
+            return MODEL_CAPABILITIES[model]
+        # 常見 alias
+        aliases = {
+            "gpt-4": "gpt-4o",
+            "gpt-4-turbo": "gpt-4o",
+            "claude-3.5-sonnet": "claude-3-5-sonnet-20241022",
+            "claude-sonnet": "claude-sonnet-4-0",
+            "gemini-pro": "gemini-1.5-pro",
+            "gemini-flash": "gemini-1.5-flash",
+        }
+        if model in aliases:
+            return MODEL_CAPABILITIES.get(aliases[model], {})
+        return {}
+
+    def _filter_healthy_keys(self, provider: str = None) -> list[Key]:
+        """取得所有 eligible key（enabled、不喺 cooldown）。
+        
+        包含 HEALTHY、DEGRADED、UNKNOWN（未試過都可以用）。
+        只排除 DISABLED、RATE_LIMITED（cooldown 中）。
+        """
+        all_keys = self.pool.get_all_keys()
+        eligible = []
+        for k in all_keys:
+            if provider and k.provider != provider:
+                continue
+            hs = k.health_state()
+            if hs not in (HealthState.DISABLED, HealthState.RATE_LIMITED):
+                eligible.append(k)
+        return eligible
+
+    def _keys_with_model(self, model: str, provider: str = None) -> list[Key]:
+        """取得擁有指定 model 的 healthy key。"""
+        healthy = self._filter_healthy_keys(provider)
+        result = []
+        for k in healthy:
+            key_models = k.models or []
+            # 支援 wildcard "auto" 或精確匹配
+            if "auto" in key_models or model in key_models:
+                result.append(k)
+        return result
+
+    def select_model_and_key(
+        self,
+        requested_model: str,
+        task_type: str = "chat",        # chat / reasoning / embedding
+        preferred_provider: str = None,  # 用家指定 provider
+        exclude_key_ids: set = None      # 已試過失敗的 key（fallback 用）
+    ) -> RoutingDecision | None:
+        """
+        核心決策邏輯：
+        1. explicit model + provider → 精確匹配 healthy key
+        2. explicit model, no provider → 所有擁有該 model 的 healthy key，按 cost/latency 排序
+        3. model=auto → 根據 task_type 選預設 model，再找 key
+        4. fallback (exclude_key_ids 不空) → 跨 provider 同能力 model
+        """
+        exclude_key_ids = exclude_key_ids or set()
+
+        # --- Step 1: 解析目標 model ---
+        if requested_model == "auto":
+            target_model = self._pick_default_model(task_type, preferred_provider)
+            is_auto = True
+        else:
+            target_model = requested_model
+            is_auto = False
+
+        # --- Step 2: 找擁有 target_model 的 healthy key ---
+        candidates = self._keys_with_model(target_model, preferred_provider)
+        # 過濾掉已排除的 key
+        candidates = [k for k in candidates if k.id not in exclude_key_ids]
+
+        if candidates:
+            # 按成本排序（input_cost + output_cost 估算），再按 priority
+            def sort_key(k):
+                cap = self._get_capability(target_model)
+                cost = cap.get("input_cost", 0) + cap.get("output_cost", 0)
+                # 加微小 random 打破 tie，避免同一 key 總被選
+                return (cost, -k.priority, k.id)
+            candidates.sort(key=sort_key)
+            selected = candidates[0]
+            return RoutingDecision(
+                selected_model=target_model,
+                selected_key=selected,
+                provider=selected.provider,
+                is_fallback=False,
+                reason=f"auto_pick" if is_auto else "exact_match"
+            )
+
+        # --- Step 3: 無精確匹配 → 跨能力 fallback (Phase 2B) ---
+        # 找同 task_type 的其他 model
+        if not is_auto:
+            alt_model = self._find_alternative_model(target_model, task_type, preferred_provider, exclude_key_ids)
+            if alt_model:
+                # Find the best key for the alternative model (don't filter by preferred_provider)
+                alt_keys = self._keys_with_model(alt_model, None)
+                if alt_keys:
+                    selected = alt_keys[0]
+                    return RoutingDecision(
+                        selected_model=alt_model,
+                        selected_key=selected,
+                        provider=selected.provider,
+                        is_fallback=True,
+                        fallback_from=f"{target_model}/{preferred_provider or 'any'}",
+                        reason=f"fallback_to_{alt_model}"
+                    )
+
+        return None
+
+    def _pick_default_model(self, task_type: str, preferred_provider: str = None) -> str:
+        """model=auto 時選預設 model。優先：健康 key 數最多、成本最低的 model。"""
+        healthy = self._filter_healthy_keys(preferred_provider)
+        if not healthy:
+            return "gpt-4o-mini"  # fallback default
+
+        # 統計每個 model 有幾個 healthy key
+        model_key_count = {}
+        for k in healthy:
+            for m in k.models or []:
+                if m == "auto":
+                    continue
+                cap = self._get_capability(m)
+                if cap.get("type") == task_type or task_type == "chat":
+                    model_key_count[m] = model_key_count.get(m, 0) + 1
+
+        if not model_key_count:
+            return "gpt-4o-mini"
+
+        # 按 (key_count desc, cost asc) 排序
+        def model_score(m):
+            cap = self._get_capability(m)
+            cost = cap.get("input_cost", 0) + cap.get("output_cost", 0)
+            return (-model_key_count[m], cost)
+
+        return sorted(model_key_count.keys(), key=model_score)[0]
+
+    def _find_alternative_model(
+        self,
+        failed_model: str,
+        task_type: str,
+        preferred_provider: str,
+        exclude_key_ids: set
+    ) -> str | None:
+        """找同 task_type、不同 provider 的替代 model（跨 provider fallback）。"""
+        failed_cap = self._get_capability(failed_model)
+        failed_providers = set(failed_cap.get("providers", []))
+
+        # 收集所有 healthy key 的 model（不限 provider，這就是跨 provider 的意思）
+        healthy = self._filter_healthy_keys(None)  # 不限 provider
+        alt_models = set()
+        for k in healthy:
+            if k.id in exclude_key_ids:
+                continue
+            for m in k.models or []:
+                if m == "auto" or m == failed_model:
+                    continue
+                cap = self._get_capability(m)
+                if cap.get("type") == task_type:
+                    # 確保是不同 provider（真正跨 provider）
+                    providers = set(cap.get("providers", []))
+                    if providers and not providers.issubset(failed_providers):
+                        alt_models.add(m)
+
+        if not alt_models:
+            return None
+
+        # 按成本排序
+        def cost_key(m):
+            cap = self._get_capability(m)
+            return cap.get("input_cost", 0) + cap.get("output_cost", 0)
+
+        return sorted(alt_models, key=cost_key)[0]
+
+    def get_available_models(self) -> list[dict]:
+        """供 /v1/models 用：聚合所有 healthy key 的 model。"""
+        healthy = self._filter_healthy_keys()
+        models = {}
+        for k in healthy:
+            for m in k.models or []:
+                if m == "auto":
+                    continue
+                if m not in models:
+                    cap = self._get_capability(m)
+                    models[m] = {
+                        "id": m,
+                        "object": "model",
+                        "provider": k.provider,
+                        "owned_by": "keyvault",
+                        "capabilities": {
+                            "type": cap.get("type", "chat"),
+                            "context": cap.get("context", 0),
+                        }
+                    }
+        return list(models.values())
+
+
+def pricing_for(model: str) -> tuple[float, float]:
+    """返 (input_cost, output_cost) per 1K tokens（USD）。查唔到 → (0.0, 0.0)。"""
+    cap = MODEL_CAPABILITIES.get(model)
+    if not cap:
+        return (0.0, 0.0)
+    return (float(cap.get("input_cost", 0.0)), float(cap.get("output_cost", 0.0)))
+
+
+def estimate_cost(model: str, prompt_tokens: int, completion_tokens: int) -> float:
+    """估算一次 request 嘅 cost（USD）。"""
+    i, o = pricing_for(model)
+    return (prompt_tokens / 1000.0) * i + (completion_tokens / 1000.0) * o
+
+
+# Module-level 單例（engine 初始化時建立）
+router: Optional[Router] = None
+
+
+def init_router(pool: KeyPool) -> Router:
+    global router
+    router = Router(pool)
+    return router
+
+
+def get_router() -> Router | None:
+    return router

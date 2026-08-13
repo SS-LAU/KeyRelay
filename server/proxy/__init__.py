@@ -18,6 +18,7 @@ from . import retry
 from . import activitylog
 from . import engine
 from . import routes
+from . import router as router_module
 
 __all__ = [
     "NormalizedRequest",
@@ -40,4 +41,5 @@ __all__ = [
     "activitylog",
     "engine",
     "routes",
+    "router",
 ]
