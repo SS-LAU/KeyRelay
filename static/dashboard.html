@@ -224,6 +224,19 @@ tr.flash td{animation:flash 1.6s ease}
 .del-btn{background:none;border:1px solid var(--line);color:var(--txt-3);cursor:pointer;border-radius:var(--r);
   padding:5px 9px;font-size:12px;transition:var(--t)}
 .del-btn:hover{color:var(--danger);border-color:var(--danger)}
+
+/* ---------- 用戶管理表單 / 角色徽章 (Phase 2D) ---------- */
+.user-form{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);padding:15px 17px;display:grid;grid-template-columns:1.4fr 1.4fr 1fr auto;gap:12px;align-items:end}
+.user-form .fld{display:flex;flex-direction:column;gap:5px}
+.user-form label{font:10.5px var(--font-mono);color:var(--txt-3);text-transform:uppercase;letter-spacing:.4px}
+.user-form input,.user-form select{background:var(--bg-2);border:1px solid var(--line);color:var(--txt);border-radius:var(--r);padding:8px 10px}
+.user-form input:focus,.user-form select:focus{border-color:var(--signal)}
+.user-form .add-btn{background:var(--signal-dim);border:1px solid var(--signal);color:var(--signal);border-radius:var(--r);padding:9px 16px;font:12px var(--font-mono);cursor:pointer;white-space:nowrap}
+.user-form .add-btn:hover{background:var(--signal);color:#03211c}
+.role-badge{display:inline-flex;align-items:center;gap:6px;font:11px var(--font-mono);padding:3px 10px;border-radius:99px;white-space:nowrap}
+.role-badge::before{content:"";width:7px;height:7px;border-radius:99px;background:currentColor}
+.role-badge.admin{color:var(--signal);background:var(--signal-dim)}
+.role-badge.viewer{color:var(--key);background:var(--warn-dim)}
 @media(max-width:880px){.agent-form{grid-template-columns:1fr 1fr}}
 
 /* ---------- responsive ---------- */
@@ -283,7 +296,7 @@ tr.flash td{animation:flash 1.6s ease}
         <a data-view="agents">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/><path d="M7 10l5 5 5-5M12 15V3"/></svg>
           代理管理</a>
-        <a data-view="dashboard" style="display:none">
+        <a data-view="users">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 11a3 3 0 1 0 0-6M21 20a6 6 0 0 0-5-5.9"/></svg>
           用戶管理</a>
         <a data-view="dashboard" style="display:none">
@@ -414,6 +427,24 @@ tr.flash td{animation:flash 1.6s ease}
         <div id="agent-empty"></div>
       </div>
 
+      <!-- ============ USERS VIEW (Phase 2D) ============ -->
+      <div id="view-users" style="display:none">
+        <div class="shead"><h2>用戶管理</h2><span class="count" id="user-count">0 users</span><span class="hint">Phase 2D · 多 user（admin 專用）</span></div>
+        <form class="user-form" id="user-form" autocomplete="off">
+          <div class="fld"><label>用戶名</label><input name="username" placeholder="新用戶名" required /></div>
+          <div class="fld"><label>密碼</label><input name="password" type="password" placeholder="至少 8 個字元" required /></div>
+          <div class="fld"><label>角色</label><select name="role"><option value="viewer">Viewer</option><option value="admin">Admin</option></select></div>
+          <button class="add-btn" type="submit">+ 新增</button>
+        </form>
+        <div class="tablewrap">
+          <table>
+            <thead><tr><th>ID</th><th>用戶名</th><th>角色</th><th>建立時間</th><th></th></tr></thead>
+            <tbody id="user-body"></tbody>
+          </table>
+        </div>
+        <div id="user-empty"></div>
+      </div>
+
     </section>
   </div>
 </div>
@@ -511,6 +542,11 @@ const DEMO_AGENTS = [
   {id:1,name:"My Codex",type:"codex",api_base_url:"http://127.0.0.1:18317",config_path:"~/.codex/",credential_id:1,status:"connected"},
   {id:2,name:"Claude CLI",type:"claude_code",api_base_url:"http://127.0.0.1:18317",config_path:"~/.claude/",credential_id:1,status:"degraded"},
   {id:3,name:"OpenCode 本地",type:"opencode",api_base_url:"http://10.0.0.50:9000",config_path:"~/.opencode/",credential_id:null,status:"misconfigured"}
+];
+/* 演示用 user（USE_DEMO 時 render；實際接 live 會由 /api/users 取） */
+const DEMO_USERS = [
+  {id:1,username:"admin",role:"admin",created_at:"2026-08-14 12:34:01"},
+  {id:2,username:"viewer1",role:"viewer",created_at:"2026-08-14 13:02:17"}
 ];
 
 /* ---------- 真實取數（接入點） ---------- */
@@ -818,15 +854,65 @@ $('#agent-scan').addEventListener('click', async ()=>{
   finally{ btn.classList.remove('busy'); btn.textContent=old; }
 });
 
+/* ---------- 用戶管理（Phase 2D） ---------- */
+const ROLE_BADGE = {admin:{t:"管理員",c:"admin"},viewer:{t:"檢視者",c:"viewer"}};
+async function loadUsers(){
+  const body=$('#user-body'); body.innerHTML='';
+  const empty=$('#user-empty'); empty.innerHTML='';
+  let users;
+  try{
+    if(USE_DEMO){ users=DEMO_USERS; }
+    else{ const r=await api('GET','/api/users'); users=r.users||[]; }
+  }catch(e){
+    empty.innerHTML=`<div class="empty" style="margin-top:14px"><div class="et">無法載入用戶列表</div><div class="es">${String(e)}</div></div>`;
+    return;
+  }
+  $('#user-count').textContent=users.length+' users';
+  if(users.length===0){
+    empty.innerHTML=`<div class="empty" style="margin-top:14px">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0"/></svg>
+      <div class="et">尚無其他用戶</div>
+      <div class="es">用上方表單新增 user（admin 或 viewer）。最後一個 user 唔可以刪除。</div></div>`;
+    return;
+  }
+  users.forEach(u=>{
+    const tr=document.createElement('tr'); tr.dataset.id=u.id;
+    const badge=ROLE_BADGE[u.role]||ROLE_BADGE.viewer;
+    const initial=(u.username&&u.username[0]?u.username[0].toUpperCase():'?');
+    tr.innerHTML=`
+      <td class="num-cell">${u.id}</td>
+      <td><div class="name"><span class="ava">${initial}</span>${u.username}</div></td>
+      <td><span class="role-badge ${badge.c}">${badge.t}</span></td>
+      <td class="num-cell">${u.created_at||'—'}</td>
+      <td><button class="del-btn" data-id="${u.id}">刪除</button></td>`;
+    body.appendChild(tr);
+  });
+  body.querySelectorAll('.del-btn').forEach(b=>b.addEventListener('click',async()=>{
+    if(!confirm('刪除呢個用戶？佢嘅所有 token 會即時作廢。'))return;
+    if(USE_DEMO){ const i=DEMO_USERS.findIndex(x=>x.id==b.dataset.id); if(i>=0)DEMO_USERS.splice(i,1); loadUsers(); }
+    else{ await api('DELETE',`/api/users/${b.dataset.id}`); loadUsers(); }
+  }));
+}
+$('#user-form').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const f=e.target;
+  const payload={username:f.username.value.trim(),password:f.password.value,role:f.role.value};
+  if(!payload.username||!payload.password){alert('請填用戶名和密碼');return;}
+  if(USE_DEMO){ DEMO_USERS.push({id:Date.now(),...payload,created_at:new Date().toISOString().slice(0,19).replace('T',' ')}); f.reset(); loadUsers(); }
+  else{ try{ await api('POST','/api/users',payload); f.reset(); loadUsers(); }catch(e){ alert('新增失敗：'+e); } }
+});
+
 /* ---------- 視圖切換 ---------- */
 function setView(v){
   document.querySelectorAll('.nav a').forEach(a=>a.classList.toggle('active',a.dataset.view===v));
   $('#view-dashboard').style.display = v==='dashboard'?'block':'none';
   $('#view-vault').style.display = v==='vault'?'block':'none';
   $('#view-agents').style.display = v==='agents'?'block':'none';
-  $('#view-title').textContent = v==='vault'?'憑證庫':v==='agents'?'代理管理':'儀表板';
-  $('#view-crumb').textContent = v==='vault'?'只讀預覽 · 跳轉自「需要處理」':v==='agents'?'Phase 1 · 手動新增 + 狀態監控':'營運概覽 · 本地優先';
+  $('#view-users').style.display = v==='users'?'block':'none';
+  $('#view-title').textContent = v==='vault'?'憑證庫':v==='agents'?'代理管理':v==='users'?'用戶管理':'儀表板';
+  $('#view-crumb').textContent = v==='vault'?'只讀預覽 · 跳轉自「需要處理」':v==='agents'?'Phase 1 · 手動新增 + 狀態監控':v==='users'?'Phase 2D · 多 user 管理（admin 專用）':'營運概覽 · 本地優先';
   if(v==='agents') loadAgents();
+  if(v==='users') loadUsers();
 }
 function goVault(targetId){
   setView('vault');
