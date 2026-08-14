@@ -338,13 +338,14 @@ def test_dashboard_metrics_endpoint_complete_schema(client):
 
 
 def test_dashboard_frontend_calls_api_endpoints():
-    """C3-4: app.js 有引用 /api/health 同 /api/metrics（證明前端有 consume）。"""
+    """C3-4: dashboard.html 有引用 /api/health、/api/metrics、/api/agents（證明前端有 consume）。"""
     import pathlib
-    js = pathlib.Path("/Users/sum/WorkBuddy/2026-08-02-01-06-45/keyrelay/static/app.js").read_text(encoding="utf-8")
-    assert "/api/health" in js, "app.js 冇打 /api/health，dashboard 無法顯示 proxy 狀態"
-    assert "/api/metrics" in js, "app.js 冇打 /api/metrics，dashboard 無法顯示用量"
-    # loadDashboard 應有同時打三個 endpoint（dashboard + health + metrics）
-    assert "loadDashboard" in js, "loadDashboard 函數不存在"
+    ROOT = pathlib.Path(__file__).resolve().parent.parent
+    js = (ROOT / "static" / "dashboard.html").read_text(encoding="utf-8")
+    assert "/api/health" in js, "dashboard.html 冇打 /api/health，dashboard 無法顯示 proxy 狀態"
+    assert "/api/metrics" in js, "dashboard.html 冇打 /api/metrics，dashboard 無法顯示用量"
+    # Phase 1 代理管理模塊應已接 /api/agents
+    assert "/api/agents" in js, "dashboard.html 冇打 /api/agents，代理管理模塊未接 API"
 
 
 def test_dashboard_health_after_successful_request(client):
