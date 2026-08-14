@@ -215,6 +215,12 @@ tr.flash td{animation:flash 1.6s ease}
 .abadge.pending{color:var(--key);background:var(--warn-dim)}
 .abadge.connected{color:var(--signal);background:var(--signal-dim)}
 .abadge.error{color:var(--danger);background:var(--danger-dim)}
+.abadge.degraded{color:var(--warn);background:var(--warn-dim)}
+.abadge.misconfigured{color:var(--danger);background:var(--danger-dim)}
+.scan-btn{margin-left:auto;background:var(--bg-2);border:1px solid var(--line);color:var(--txt);
+  padding:7px 14px;font:12px var(--font-mono);cursor:pointer;border-radius:var(--r);transition:var(--t);white-space:nowrap}
+.scan-btn:hover{border-color:var(--signal);color:var(--signal)}
+.scan-btn.busy{opacity:.55;pointer-events:none}
 .del-btn{background:none;border:1px solid var(--line);color:var(--txt-3);cursor:pointer;border-radius:var(--r);
   padding:5px 9px;font-size:12px;transition:var(--t)}
 .del-btn:hover{color:var(--danger);border-color:var(--danger)}
@@ -374,7 +380,7 @@ tr.flash td{animation:flash 1.6s ease}
 
       <!-- ============ AGENTS VIEW (Phase 1) ============ -->
       <div id="view-agents" style="display:none">
-        <div class="shead"><h2>代理管理 · IDE 連接狀態</h2><span class="count" id="agent-count">0 agents</span><span class="hint">Phase 1 · 手動新增 + 狀態監控（自動掃描留 Phase 2）</span></div>
+        <div class="shead"><h2>代理管理 · IDE 連接狀態</h2><span class="count" id="agent-count">0 agents</span><button class="scan-btn" id="agent-scan">⟳ 掃描連接</button><span class="hint">Phase 2 · 自動掃描連接狀態</span></div>
         <form class="agent-form" id="agent-form" autocomplete="off">
           <div class="fld"><label>名稱</label><input name="name" placeholder="My Codex" required /></div>
           <div class="fld"><label>類型</label><select name="type"><option value="codex">Codex</option><option value="claude_code">Claude Code</option><option value="opencode">OpenCode</option><option value="custom">Custom</option></select></div>
@@ -453,8 +459,9 @@ const DEMO = {
 
 /* 演示用 agent（USE_DEMO 時 render；實際接 live 會由 /api/agents 取） */
 const DEMO_AGENTS = [
-  {id:1,name:"My Codex",type:"codex",api_base_url:"http://127.0.0.1:18317",config_path:"~/.codex/",credential_id:1,status:"configured"},
-  {id:2,name:"Claude CLI",type:"claude_code",api_base_url:"http://127.0.0.1:18317",config_path:"~/.claude/",credential_id:null,status:"pending"}
+  {id:1,name:"My Codex",type:"codex",api_base_url:"http://127.0.0.1:18317",config_path:"~/.codex/",credential_id:1,status:"connected"},
+  {id:2,name:"Claude CLI",type:"claude_code",api_base_url:"http://127.0.0.1:18317",config_path:"~/.claude/",credential_id:1,status:"degraded"},
+  {id:3,name:"OpenCode 本地",type:"opencode",api_base_url:"http://10.0.0.50:9000",config_path:"~/.opencode/",credential_id:null,status:"misconfigured"}
 ];
 
 /* ---------- 真實取數（接入點） ---------- */
@@ -645,7 +652,7 @@ function renderBudget(b){
 /* ---------- 代理管理（Phase 1） ---------- */
 const AGENT_LABEL = {codex:"Codex",claude_code:"Claude Code",opencode:"OpenCode",custom:"Custom"};
 function agentBadge(status){
-  const map={configured:{t:"已配置",c:"configured"},pending:{t:"待配置",c:"pending"},connected:{t:"已連接",c:"connected"},error:{t:"異常",c:"error"}};
+  const map={configured:{t:"已配置",c:"configured"},pending:{t:"待配置",c:"pending"},connected:{t:"已連接",c:"connected"},degraded:{t:"連接不穩",c:"degraded"},misconfigured:{t:"配置錯誤",c:"misconfigured"},error:{t:"異常",c:"error"}};
   const s=map[status]||map.pending;
   return `<span class="abadge ${s.c}">${s.t}</span>`;
 }
@@ -677,7 +684,7 @@ async function loadAgents(){
     empty.innerHTML=`<div class="empty" style="margin-top:14px">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/><path d="M7 10l5 5 5-5M12 15V3"/></svg>
       <div class="et">尚未登記任何 coding agent / IDE</div>
-      <div class="es">手動填寫上方表單新增（例如 Codex / Claude Code / OpenCode 指向 127.0.0.1:18317）。自動掃描系統將於 Phase 2 提供。</div></div>`;
+      <div class="es">手動填寫上方表單新增（例如 Codex / Claude Code / OpenCode 指向 127.0.0.1:18317）。撳「掃描連接」即時探測各 agent 嘅連通狀態與延遲。</div></div>`;
     return;
   }
   agents.forEach(ag=>{
@@ -707,6 +714,24 @@ $('#agent-form').addEventListener('submit',async e=>{
   if(!payload.name){alert('請填名稱');return;}
   if(USE_DEMO){ DEMO_AGENTS.unshift({id:Date.now(),...payload,status:payload.credential_id?'configured':'pending'}); f.reset(); loadAgents(); }
   else{ await api('POST','/api/agents',payload); f.reset(); loadAgents(); }
+});
+
+/* 掃描連接：對每個 agent 嘅 api_base_url 做真·連通性探測（live 模式出真網，trust_env=False 避死 proxy） */
+$('#agent-scan').addEventListener('click', async ()=>{
+  const btn=$('#agent-scan'); btn.classList.add('busy'); const old=btn.textContent; btn.textContent='掃描中…';
+  try{
+    if(USE_DEMO){
+      loadAgents();
+      $('#agent-count').textContent=`${DEMO_AGENTS.length} agents · DEMO 掃描完成`;
+      return;
+    }
+    const res=await api('GET','/api/agents/scan');
+    const n=res.agents.length||0;
+    const avg=n?Math.round(res.agents.reduce((s,a)=>s+(a.latency_ms||0),0)/n):0;
+    loadAgents();
+    $('#agent-count').textContent=`${n} agents · 掃描 @ ${new Date(res.scanned_at).toLocaleTimeString()} · avg ${avg}ms`;
+  }catch(e){ alert('掃描失敗：'+e); }
+  finally{ btn.classList.remove('busy'); btn.textContent=old; }
 });
 
 /* ---------- 視圖切換 ---------- */
