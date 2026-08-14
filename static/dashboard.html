@@ -291,8 +291,8 @@ tr.flash td{animation:flash 1.6s ease}
           設定</a>
       </nav>
       <div class="user-identity">
-        <div class="user-avatar">A</div>
-        <div class="user-info"><span class="un">admin</span><span class="rl-badge">ADMIN</span></div>
+        <div class="user-avatar" id="sidebar-avatar">A</div>
+        <div class="user-info"><span class="un" id="sidebar-username">admin</span><span class="rl-badge" id="sidebar-role">ADMIN</span></div>
       </div>
     </aside>
 
@@ -426,7 +426,39 @@ tr.flash td{animation:flash 1.6s ease}
    - 現為演示：USE_DEMO=true 提供模擬數據，banner 已誠實標註。
    ========================================================================= */
 const USE_DEMO = true;
-let SESSION_TOKEN = null; /* 由登入流程設定（JWT session）；live 模式 api() 會自動帶上 Authorization。原型無登入 UI，故預設 null。 */
+/* Auth state */
+let SESSION_TOKEN = null;      // JWT session token (in-memory)
+let CURRENT_USER = null;       // {id, username, role}
+/* 由登入流程設定；live 模式 api() 會自動帶上 Authorization。
+   localStorage 持久化 key：kr_session_token / kr_user */
+function restoreSession(){
+  try{
+    const t = localStorage.getItem('kr_session_token');
+    const u = localStorage.getItem('kr_user');
+    if(t && u){ SESSION_TOKEN = t; CURRENT_USER = JSON.parse(u); updateUserIdentity(); return true; }
+  }catch(e){}
+  return false;
+}
+function clearSession(){
+  SESSION_TOKEN = null; CURRENT_USER = null;
+  localStorage.removeItem('kr_session_token');
+  localStorage.removeItem('kr_user');
+  updateUserIdentity();
+}
+function updateUserIdentity(){
+  const un = $('#sidebar-username');
+  const rl = $('#sidebar-role');
+  const av = $('#sidebar-avatar');
+  if(CURRENT_USER){
+    un.textContent = CURRENT_USER.username;
+    rl.textContent = CURRENT_USER.role.toUpperCase();
+    av.textContent = CURRENT_USER.username[0].toUpperCase();
+  }else{
+    un.textContent = '—';
+    rl.textContent = 'GUEST';
+    av.textContent = '?';
+  }
+}
 
 /* ---------- 健康狀態 → 授權 SVG glyph（唔用 emoji） ---------- */
 function healthGlyph(state){
@@ -809,6 +841,38 @@ $('#lock-btn').addEventListener('click',()=>alert('（原型）實際會 call PO
 
 /* ---------- 載入 ---------- */
 async function load(){
+  /* demo mode: skip auth, render simulated data (原型預覽不攔截) */
+  if(USE_DEMO){
+    const btn=$('#refresh-btn'); btn.classList.add('spin');
+    $('#gw-keys').textContent='·'; $('#m-sr').classList.add('sk');
+    try{
+      const {health:h, metrics:m, dashboard:d, budget:b} = await getState();
+      renderGateway(h);
+      renderTriage(buildTriage(h,m,d));
+      renderMetrics(m);
+      renderHealth(h,m);
+      renderEvents();
+      renderVaultPeek(h);
+      renderBudget(b);
+      loadAgents();
+    }catch(e){
+      $('#events').innerHTML=`<div class="empty"><div class="et">無法載入</div><div class="es">${String(e)}</div></div>`;
+    }finally{
+      $('#m-sr').classList.remove('sk');
+      btn.classList.remove('spin');
+    }
+    return;
+  }
+  /* auth gate: need a valid session token */
+  if(!SESSION_TOKEN && !restoreSession()){
+    /* no token: decide first-run setup vs login via unauthenticated /api/status */
+    let setupDone = false;
+    try{ const st = await fetch('/api/status').then(r=>r.json()); setupDone = !!st.setup_done; }
+    catch(e){ setupDone = false; }
+    if(setupDone){ showLoginModal(); } else { showSetupModal(); }
+    return;
+  }
+
   const btn=$('#refresh-btn'); btn.classList.add('spin');
   // skeleton
   $('#gw-keys').textContent='·'; $('#m-sr').classList.add('sk');
@@ -823,12 +887,99 @@ async function load(){
     renderBudget(b);
     loadAgents();
   }catch(e){
+    /* 401 -> session expired */
+    if(String(e).includes('401') || String(e).includes('未登入') || String(e).includes('JWT 無效')){
+      clearSession();
+      showLoginModal();
+      return;
+    }
     $('#events').innerHTML=`<div class="empty"><div class="et">無法載入</div><div class="es">${String(e)}</div></div>`;
   }finally{
     $('#m-sr').classList.remove('sk');
     btn.classList.remove('spin');
   }
 }
+
+/* ---------- Login / Setup UI ---------- */
+function showLoginModal(){
+  $('#login-modal').hidden=false;
+  $('#login-form').reset();
+}
+function hideLoginModal(){ $('#login-modal').hidden=true; }
+function showSetupModal(){
+  $('#login-modal').hidden=true;
+  $('#setup-modal').hidden=false;
+  $('#setup-form').reset();
+  $('#setup-result').hidden=true;
+  $('#setup-form').hidden=false;
+}
+function hideSetupModal(){ $('#setup-modal').hidden=true; }
+
+$('#login-form').addEventListener('submit', async (e)=>{
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  const username = fd.get('username').trim();
+  const password = fd.get('password');
+  if(!username || !password){ alert('請填用戶名和密碼'); return; }
+  try{
+    const r = await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username,password})});
+    if(!r.ok) throw new Error((await r.text())||r.status);
+    const j = await r.json();
+    SESSION_TOKEN = j.session;
+    CURRENT_USER = {id:j.sub||0, username, role:j.role||'viewer'};
+    localStorage.setItem('kr_session_token', SESSION_TOKEN);
+    localStorage.setItem('kr_user', JSON.stringify(CURRENT_USER));
+    updateUserIdentity();
+    hideLoginModal();
+    load();
+  }catch(e){ alert('登入失敗：'+e); }
+});
+
+$('#switch-to-setup').addEventListener('click', showSetupModal);
+
+$('#setup-form').addEventListener('submit', async (e)=>{
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  const username = fd.get('username').trim();
+  const password = fd.get('password');
+  const confirm = fd.get('confirm');
+  if(!username || !password || !confirm){ alert('請填所有欄位'); return; }
+  if(password !== confirm){ alert('兩次密碼唔夾'); return; }
+  if(password.length < 8){ alert('主密碼至少 8 個字元'); return; }
+  try{
+    const r = await fetch('/api/setup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username,password,confirm})});
+    if(!r.ok) throw new Error((await r.text())||r.status);
+    const j = await r.json();
+    SESSION_TOKEN = j.session;
+    CURRENT_USER = {id:j.sub||0, username, role:j.role||'admin'};
+    localStorage.setItem('kr_session_token', SESSION_TOKEN);
+    localStorage.setItem('kr_user', JSON.stringify(CURRENT_USER));
+    updateUserIdentity();
+    $('#recovery-key-text').textContent = j.recovery_key;
+    $('#setup-form').hidden = true;
+    $('#setup-result').hidden = false;
+  }catch(e){ alert('建立失敗：'+e); }
+});
+
+$('#recovery-copy').addEventListener('click', async ()=>{
+  const t = $('#recovery-key-text').textContent;
+  try{ await navigator.clipboard.writeText(t); $('#recovery-copy').textContent='已複製'; setTimeout(()=>{ $('#recovery-copy').textContent='複製'; },1500); }
+  catch(e){ alert('複製失敗：'+t); }
+});
+
+$('#recovery-done').addEventListener('click', ()=>{
+  hideSetupModal();
+  load();
+});
+
+/* lock btn -> logout */
+$('#lock-btn').addEventListener('click', async ()=>{
+  if(!confirm('鎖定保險庫（登出）？')) return;
+  try{ await api('POST','/api/lock'); }
+  catch(e){ /* ignore */ }
+  clearSession();
+  showLoginModal();
+});
 $('#refresh-btn').addEventListener('click',load);
 load();
 setInterval(load, 30000);  // 30s 健康檢查：週期刷新健康 / 指標 / 額度（live 模式即時反映 upstream 狀態）
@@ -840,6 +991,64 @@ setInterval(load, 30000);  // 30s 健康檢查：週期刷新健康 / 指標 / �
     <p class="modal-sub">複製落你個 agent 配置（例如 Codex / Claude Code / OpenCode 嘅 API key）。關咗就再睇唔到，要再輪換。</p>
     <div class="token-show"><code id="token-text"></code><button id="token-copy" class="tok-copy">複製</button></div>
     <div class="modal-actions"><button id="token-close" class="tok-close">我記低咗，關咗</button></div>
+  </div>
+</div>
+
+<!-- Login Modal -->
+<div id="login-modal" class="modal" hidden>
+  <div class="modal-box">
+    <h3>登入 KeyRelay 鑰驛</h3>
+    <form id="login-form" autocomplete="off">
+      <div class="fld" style="margin-bottom:14px">
+        <label>用戶名</label>
+        <input name="username" type="text" required autocomplete="username" placeholder="admin" />
+      </div>
+      <div class="fld" style="margin-bottom:14px">
+        <label>密碼</label>
+        <input name="password" type="password" required autocomplete="current-password" placeholder="主密碼" />
+      </div>
+      <div class="modal-actions">
+        <button type="submit" class="tok-copy" style="flex:1">登入</button>
+      </div>
+    </form>
+    <p class="modal-sub" style="margin-top:12px;font-size:11px;text-align:center;color:var(--txt-3)">
+      首次使用？<button type="button" id="switch-to-setup" style="background:none;border:none;color:var(--signal);cursor:pointer;text-decoration:underline">建立新保險庫</button>
+    </p>
+  </div>
+</div>
+
+<!-- Setup Modal (first-time vault creation) -->
+<div id="setup-modal" class="modal" hidden>
+  <div class="modal-box">
+    <h3>初始化 KeyRelay 鑰驛</h3>
+    <p class="modal-sub">建立管理員帳號並設定主密碼。<b>Recovery Key 只顯一次，請妥善保存。</b></p>
+    <form id="setup-form" autocomplete="off">
+      <div class="fld" style="margin-bottom:12px">
+        <label>用戶名</label>
+        <input name="username" type="text" required autocomplete="username" placeholder="admin" value="admin" />
+      </div>
+      <div class="fld" style="margin-bottom:12px">
+        <label>主密碼（至少 8 字元）</label>
+        <input name="password" type="password" required autocomplete="new-password" minlength="8" placeholder="輸入主密碼" />
+      </div>
+      <div class="fld" style="margin-bottom:12px">
+        <label>確認主密碼</label>
+        <input name="confirm" type="password" required autocomplete="new-password" minlength="8" placeholder="再次輸入主密碼" />
+      </div>
+      <div class="modal-actions">
+        <button type="submit" class="tok-copy" style="flex:1">建立保險庫</button>
+      </div>
+    </form>
+    <div id="setup-result" hidden>
+      <div class="token-show" style="margin-top:14px">
+        <code id="recovery-key-text"></code>
+        <button id="recovery-copy" class="tok-copy">複製 Recovery Key</button>
+      </div>
+      <p class="modal-sub">Recovery Key 可用於重置主密碼（若忘記）。關閉後不可再見，請立即複製並妥善保存。</p>
+      <div class="modal-actions" style="margin-top:10px">
+        <button id="recovery-done" class="tok-copy" style="flex:1">我已保存，進入儀表板</button>
+      </div>
+    </div>
   </div>
 </div>
 </body>
