@@ -241,13 +241,13 @@ def api_settings_get(dek: bytes = Depends(_auth)):
 
 
 @app.patch("/api/settings")
-def api_settings_update(req: SettingUpdateReq, dek: bytes = Depends(_auth)):
+def api_settings_update(req: SettingUpdateReq, _admin=Depends(_require_admin)):
     if req.idle_timeout_minutes is not None:
         v = int(req.idle_timeout_minutes)
         if not (5 <= v <= 60):
             raise HTTPException(status_code=400, detail="idle_timeout_minutes 必須係 5-60")
         db.meta_set("idle_timeout_minutes", str(v))
-    return api_settings_get(dek=dek)
+    return {"idle_timeout_minutes": int(db.meta_get("idle_timeout_minutes") or 15)}
 
 
 @app.get("/api/users")

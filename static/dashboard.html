@@ -237,6 +237,15 @@ tr.flash td{animation:flash 1.6s ease}
 .role-badge::before{content:"";width:7px;height:7px;border-radius:99px;background:currentColor}
 .role-badge.admin{color:var(--signal);background:var(--signal-dim)}
 .role-badge.viewer{color:var(--key);background:var(--warn-dim)}
+
+/* ---------- 設定表單 (Phase 3) ---------- */
+.settings-form{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);padding:15px 17px;display:flex;gap:12px;align-items:end;flex-wrap:wrap}
+.settings-form .fld{display:flex;flex-direction:column;gap:5px;flex:1}
+.settings-form label{font:10.5px var(--font-mono);color:var(--txt-3);text-transform:uppercase;letter-spacing:.4px}
+.settings-form input{background:var(--bg-2);border:1px solid var(--line);color:var(--txt);border-radius:var(--r);padding:8px 10px;min-width:80px}
+.settings-form input:focus{border-color:var(--signal)}
+.settings-form .add-btn{background:var(--signal-dim);border:1px solid var(--signal);color:var(--signal);border-radius:var(--r);padding:9px 16px;font:12px var(--font-mono);cursor:pointer;white-space:nowrap}
+.settings-form .add-btn:hover{background:var(--signal);color:#03211c}
 @media(max-width:880px){.agent-form{grid-template-columns:1fr 1fr}}
 
 /* ---------- responsive ---------- */
@@ -299,7 +308,7 @@ tr.flash td{animation:flash 1.6s ease}
         <a data-view="users">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 11a3 3 0 1 0 0-6M21 20a6 6 0 0 0-5-5.9"/></svg>
           用戶管理</a>
-        <a data-view="dashboard" style="display:none">
+        <a data-view="settings">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3 1a7 7 0 0 0-2-1.2L14.2 3h-4l-.4 2.4a7 7 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 2 1.2l.4 2.4h4l.4-2.4a7 7 0 0 0 2-1.2l2.3 1 2-3.4-2-1.5c.1-.4.1-.8.1-1.2Z"/></svg>
           設定</a>
       </nav>
@@ -425,6 +434,20 @@ tr.flash td{animation:flash 1.6s ease}
           </table>
         </div>
         <div id="agent-empty"></div>
+      </div>
+
+      <!-- ============ SETTINGS VIEW (Phase 3) ============ -->
+      <div id="view-settings" style="display:none">
+        <div class="shead"><h2>設定</h2><span class="hint">Phase 3 · 本地優先 · 部分選項留待後續</span></div>
+        <form class="settings-form" id="settings-form" autocomplete="off">
+          <div class="fld">
+            <label>Idle Timeout（分鐘）</label>
+            <input name="idle_timeout" type="number" min="5" max="60" value="15" placeholder="5-60" />
+            <span class="hint">自動登出前嘅閒置分鐘數</span>
+          </div>
+          <button class="add-btn" type="submit">儲存</button>
+        </form>
+        <div id="settings-status" style="margin-top:12px;font:11px var(--font-mono);color:var(--txt-3)"></div>
       </div>
 
       <!-- ============ USERS VIEW (Phase 2D) ============ -->
@@ -930,6 +953,28 @@ $('#user-form').addEventListener('submit',async e=>{
   else{ try{ await api('POST','/api/users',payload); f.reset(); loadUsers(); }catch(e){ alert('新增失敗：'+e); } }
 });
 
+/* ---------- 設定（Phase 3） ---------- */
+async function renderSettings(){
+  const status=$('#settings-status'); status.textContent='載入中...';
+  try{
+    const r=USE_DEMO ? {idle_timeout_minutes:15} : await api('GET','/api/settings');
+    const v=r.idle_timeout_minutes || 15;
+    $('#settings-form input[name="idle_timeout"]').value=v;
+    status.textContent='當前 idle timeout: '+v+' 分鐘';
+  }catch(e){ status.textContent='載入設定失敗'; }
+}
+$('#settings-form').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const f=e.target;
+  const v=parseInt(f.idle_timeout.value,10);
+  if(isNaN(v)||v<5||v>60){alert('Idle timeout 必須係 5-60 分鐘');return;}
+  const status=$('#settings-status');
+  try{
+    await api('PATCH','/api/settings',{idle_timeout_minutes:v});
+    status.textContent='已儲存：idle timeout = '+v+' 分鐘';
+  }catch(e){ alert('儲存失敗：'+e); }
+});
+
 /* ---------- 視圖切換 ---------- */
 function setView(v){
   document.querySelectorAll('.nav a').forEach(a=>a.classList.toggle('active',a.dataset.view===v));
@@ -937,10 +982,12 @@ function setView(v){
   $('#view-vault').style.display = v==='vault'?'block':'none';
   $('#view-agents').style.display = v==='agents'?'block':'none';
   $('#view-users').style.display = v==='users'?'block':'none';
-  $('#view-title').textContent = v==='vault'?'憑證庫':v==='agents'?'代理管理':v==='users'?'用戶管理':'儀表板';
-  $('#view-crumb').textContent = v==='vault'?'只讀預覽 · 跳轉自「需要處理」':v==='agents'?'Phase 1 · 手動新增 + 狀態監控':v==='users'?'Phase 2D · 多 user 管理（admin 專用）':'營運概覽 · 本地優先';
+  $('#view-settings').style.display = v==='settings'?'block':'none';
+  $('#view-title').textContent = v==='vault'?'憑證庫':v==='agents'?'代理管理':v==='users'?'用戶管理':v==='settings'?'設定':'儀表板';
+  $('#view-crumb').textContent = v==='vault'?'只讀預覽 · 跳轉自「需要處理」':v==='agents'?'Phase 1 · 手動新增 + 狀態監控':v==='users'?'Phase 2D · 多 user 管理（admin 專用）':v==='settings'?'Phase 3 · 本地設定':'營運概覽 · 本地優先';
   if(v==='agents') loadAgents();
   if(v==='users') loadUsers();
+  if(v==='settings') renderSettings();
 }
 function goVault(targetId){
   setView('vault');
