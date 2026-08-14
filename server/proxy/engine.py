@@ -198,6 +198,23 @@ def _log(event: str, **fields):
     if aid is not None:
         fields.setdefault("agent_id", aid)
     actlog.activity.record(event, **fields)
+    # Phase 3：同步寫入 events 表（bounded ring buffer，最多 1000 條）
+    try:
+        from .. import db
+        db.append_event(
+            ts=round(time.time(), 3),
+            event=event,
+            key_id=fields.get("key_id"),
+            provider=fields.get("provider"),
+            model=fields.get("model"),
+            status=fields.get("status"),
+            category=fields.get("category"),
+            agent_id=aid,
+        )
+    except Exception as _e:
+        # 唔好因為寫 log 而影響 request；debug 用 print（可被 pytest caplog 捕獲）
+        import sys as _sys
+        print(f"[events] append failed: {_e}", file=_sys.stderr, flush=True)
 
 
 def _sse_error(status: int, detail: str) -> bytes:

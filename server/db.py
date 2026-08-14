@@ -70,6 +70,22 @@ def init_db():
                 revoked_at TEXT
             )"""
         )
+        # Phase 3：events 時間線（bounded ring buffer，metadata only）
+        c.execute(
+            """CREATE TABLE IF NOT EXISTS events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                ts REAL NOT NULL,
+                event TEXT NOT NULL,
+                key_id INTEGER,
+                provider TEXT,
+                model TEXT,
+                status INTEGER,
+                category TEXT,
+                agent_id INTEGER,
+                raw TEXT
+            )"""
+        )
+        c.execute("CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts)")
         # Phase 1：Agent Management（PRD §3 1.8 IDE 連接狀態）— 手動新增 + 狀態監控；自動掃描留 Phase 2
         c.execute(
             """CREATE TABLE IF NOT EXISTS agents (
@@ -295,6 +311,62 @@ def list_users():
     with _conn() as c:
         return [dict(r) for r in c.execute(
             "SELECT id, username, role, created_at FROM users ORDER BY id").fetchall()]
+
+
+# ---------- Phase 3：events 時間線（bounded ring buffer，metadata only）----------
+def append_event(ts: float, event: str, key_id=None, provider=None, model=None,
+                 status=None, category=None, agent_id=None, raw=None):
+    """Insert one event row and enforce the 1000-row ring buffer."""
+    # dynamic columns/values for optional fields
+    cols = ["ts", "event"]
+    vals = [ts, event]
+    kw = {}
+    if key_id is not None:
+        cols.append("key_id"); vals.append(key_id)
+    if provider is not None:
+        cols.append("provider"); vals.append(provider)
+    if model is not None:
+        cols.append("model"); vals.append(model)
+    if status is not None:
+        cols.append("status"); vals.append(status)
+    if category is not None:
+        cols.append("category"); vals.append(category)
+    if agent_id is not None:
+        cols.append("agent_id"); vals.append(agent_id)
+    if raw is not None:
+        cols.append("raw"); vals.append(str(raw))
+    with _conn() as c:
+        c.execute(
+            f"INSERT INTO events ({', '.join(cols)}) VALUES ({','.join(['?'] * len(vals))})",
+            vals,
+        )
+        c.execute("DELETE FROM events WHERE id NOT IN ("
+                  "SELECT id FROM events ORDER BY ts DESC, id DESC LIMIT 1000)")
+    # Direct insert from _log() fields: _log() 完 Record 後直接 call 本函數，
+    # capture 留其他測試用（唔 flush），因此 skip flush。
+    # flush_activitylog_capture() 是 bulk insert 捕獲佮已 capture 清單嘅方法，唔自動 flush。
+
+
+def list_events(limit: int = 50, offset: int = 0,
+                event_type=None, key_id=None, provider=None):
+    with _conn() as c:
+        cond = []
+        args = []
+        if event_type:
+            cond.append("event=?")
+            args.append(event_type)
+        if key_id is not None:
+            cond.append("key_id=?")
+            args.append(int(key_id))
+        if provider:
+            cond.append("provider=?")
+            args.append(provider)
+        where = (" WHERE " + " AND ".join(cond)) if cond else ""
+        rows = c.execute(
+            f"SELECT id, ts, event, key_id, provider, model, status, category, agent_id, raw"
+            f" FROM events{where} ORDER BY ts DESC, id DESC LIMIT ? OFFSET ?",
+            (*args, int(limit), int(offset))).fetchall()
+        return [dict(r) for r in rows]
 
 
 def delete_user(uid: int):

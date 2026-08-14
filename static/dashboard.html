@@ -391,7 +391,7 @@ tr.flash td{animation:flash 1.6s ease}
         </div>
 
         <!-- Recent events -->
-        <div class="shead"><h2>最近事件</h2><span class="hint">failover · rate-limit · error timeline</span></div>
+        <div class="shead"><h2>最近事件</h2><span class="count" id="event-count">0</span><span class="hint">failover · rate-limit · error timeline</span></div>
         <div id="events"></div>
       </div>
 
@@ -681,13 +681,41 @@ function renderHealth(h,m){
   });
 }
 
-/* ---------- 渲染：最近事件（空狀態） ---------- */
-function renderEvents(){
-  $('#events').innerHTML = `<div class="empty">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
-    <div class="et">無可用事件</div>
-    <div class="es">目前沒有 failover / rate-limit / error 的時間序紀錄。KeyRelay 現有 <code style="font:11px var(--font-mono)">/api/metrics</code> 只提供失敗「計數」分類，尚未提供帶時間戳的事件流。</div>
-    <div class="eh">建議：新增 /api/events（bounded ring buffer，只記 metadata）後，此處即顯示真實時間線，冇模擬數值。</div></div>`;
+/* ---------- 渲染：最近事件（接 /api/events） ---------- */
+async function renderEvents(){
+  const el=$('#events');
+  try{
+    if(USE_DEMO){
+      el.innerHTML=`<div class="empty"><div class="et">演示模式 · 無真實事件</div><div class="es">接 live API 後此處會顯示真實時間線（來自 /api/events）。</div></div>`;
+      $('#event-count').textContent='—';
+      return;
+    }
+    const r=await api('GET','/api/events?limit=20');
+    const evts=r.events||[];
+    $('#event-count').textContent=evts.length;
+    if(evts.length===0){
+      el.innerHTML=`<div class="empty"><div class="et">尚未有事件記錄</div><div class="es">當有請求通過代理時，時間線會自動填充（只記 metadata，唔記 key / prompt / response）。</div></div>`;
+      return;
+    }
+    el.innerHTML=evts.map(e=>{
+      const color={request_success:"var(--signal)",request_failure:"var(--danger)",key_selected:"var(--key)",no_eligible_key:"var(--txt-3)",budget_exceeded:"var(--warn)"}[e.event]||"var(--txt-2)";
+      const label={request_success:"成功",request_failure:"失敗",key_selected:"選 key",no_eligible_key:"無可用 key",budget_exceeded:"額度超額"}[e.event]||e.event;
+      const ts=e.ts?new Date(e.ts*1000).toLocaleTimeString('zh-TW',{hour:'2-digit',minute:'2-digit',second:'2-digit'}):'—';
+      const meta=[];
+      if(e.provider) meta.push(e.provider);
+      if(e.model) meta.push(e.model);
+      if(e.category) meta.push(e.category);
+      if(e.status) meta.push('status:'+e.status);
+      return `<div class="event-row" style="border-left:3px solid ${color};padding:6px 10px;margin:4px 0;background:var(--panel);border-radius:0 var(--r) var(--r) 0">
+        <span class="event-label" style="color:${color};font-weight:600">${label}</span>
+        <span class="event-ts" style="margin-left:8px;color:var(--txt-3);font:11px var(--font-mono)">${ts}</span>
+        ${meta.length?`<span class="event-meta" style="margin-left:8px;color:var(--txt-2);font:11px var(--font-mono)">${meta.join(' · ')}</span>`:''}
+      </div>`;
+    }).join('');
+  }catch(e){
+    el.innerHTML=`<div class="empty"><div class="et">無法載入事件</div><div class="es">${String(e)}</div></div>`;
+    $('#event-count').textContent='?';
+  }
 }
 
 /* ---------- 渲染：憑證庫預覽（只讀） ---------- */

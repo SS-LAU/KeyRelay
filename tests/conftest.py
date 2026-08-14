@@ -24,12 +24,13 @@ def clean_state():
     import server.main as _m
     _m.UNLOCKED["dek"] = None
     db.set_proxy_token_hash(None)
-    # 清晒 credentials + users + meta
+    # 清晒 credentials + users + meta + events
     with db._conn() as c:
         c.execute("DELETE FROM credentials")
         c.execute("DELETE FROM users")
         c.execute("DELETE FROM vault_meta")
         c.execute("DELETE FROM revoked_jti")
+        c.execute("DELETE FROM events")
     # 清 jwt in-memory 黑名單（避免跨 test 殘留）
     import server.jwt as _jwt
     _jwt._REVOKED_JTI.clear()
