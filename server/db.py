@@ -5,6 +5,7 @@ DEK 本身用 KEK 包住落碟，KEK 唔留碟；DEK 只存在解鎖後嘅記憶
 """
 import json
 import sqlite3
+import hmac
 import datetime as dt
 from typing import Optional
 from argon2 import low_level
@@ -84,7 +85,8 @@ def init_db():
                 updated_at TEXT NOT NULL
             )"""
         )
-
+        # Phase 2 後段：per-agent token（只存 hash；plaintext 只顯一次）
+        _add_col(c, "agents", "token_hash", "TEXT")
 
 def _add_col(c, table, col, definition):
     cols = [r["name"] for r in c.execute(f"PRAGMA table_info({table})").fetchall()]
@@ -499,6 +501,59 @@ def update_agent(aid: int, **fields):
 def delete_agent(aid: int):
     with _conn() as c:
         c.execute("DELETE FROM agents WHERE id=?", (aid,))
+
+
+# ---------- agents per-agent token（Phase 2 後段：per-agent 歸因）----------
+# in-memory 快取：sha256_hex -> agent_id；開機 + 每次 rotate/revoke 時 reload，
+# 避免每次 proxy request 掃 DB。只存 hash，唔存 plaintext（沿用 proxy_token micro-contract #1）。
+_AGENT_TOKENS: dict = {}
+
+
+def reload_agent_tokens():
+    """掹返 agents.token_hash 入記憶體 map（開機 + rotate/revoke 後呼叫）。"""
+    global _AGENT_TOKENS
+    _AGENT_TOKENS = {}
+    with _conn() as c:
+        for r in c.execute(
+            "SELECT id, token_hash FROM agents WHERE token_hash IS NOT NULL AND token_hash <> ''"
+        ).fetchall():
+            _AGENT_TOKENS[r["token_hash"]] = r["id"]
+
+
+def rotate_agent_token(aid: int) -> tuple[str, str]:
+    """生成 per-agent token（reuse crypto.gen_proxy_token），存 hash，plaintext 只返一次。"""
+    plaintext, h = crypto.gen_proxy_token()
+    now = dt.datetime.now(dt.timezone.utc).isoformat()
+    with _conn() as c:
+        c.execute("UPDATE agents SET token_hash=?, updated_at=? WHERE id=?", (h, now, aid))
+    reload_agent_tokens()
+    return plaintext, h
+
+
+def get_agent_token_hash(aid: int) -> Optional[str]:
+    with _conn() as c:
+        row = c.execute("SELECT token_hash FROM agents WHERE id=?", (aid,)).fetchone()
+    return row["token_hash"] if row else None
+
+
+def clear_agent_token(aid: int):
+    now = dt.datetime.now(dt.timezone.utc).isoformat()
+    with _conn() as c:
+        c.execute("UPDATE agents SET token_hash=NULL, updated_at=? WHERE id=?", (now, aid))
+    reload_agent_tokens()
+
+
+def resolve_agent_token(plaintext: str) -> Optional[int]:
+    """sha256(plaintext) 對快取 map 比對（constant-time），命中返 agent_id，否則 None。
+    畸形 token（非 hex）直接當 None 處理，避免 proxy_guard 因此 500。"""
+    try:
+        h = crypto.hash_proxy_token(plaintext)
+    except Exception:
+        return None
+    for stored, aid in _AGENT_TOKENS.items():
+        if hmac.compare_digest(stored, h):
+            return aid
+    return None
 
 
 # ---------- 統計 ----------

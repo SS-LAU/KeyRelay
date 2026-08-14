@@ -25,6 +25,7 @@ from . import jwt as _jwt
 
 db.init_db()
 _jwt.load_revoked()  # Phase 2D-2：開機載入 revoked jti 黑名單入記憶體
+db.reload_agent_tokens()  # Phase 2 後段：開機載入 per-agent token map 入記憶體
 
 # 若已 setup 但未生成過 proxy token，補生成（plaintext 唔顯示，用家要 Rotate 先攞到）
 if db.is_setup() and db.get_proxy_token_hash() is None:
@@ -57,8 +58,17 @@ async def proxy_guard(request: Request, call_next):
     token = auth[len("Bearer "):] if auth.lower().startswith("bearer ") else ""
     if not token:
         token = request.headers.get("x-api-key", "")
-    if not token or not engine.verify_proxy_token(token):
+    # agent_id 預設 None（global proxy token / legacy / admin）；per-agent token 命中則設返
+    request.state.agent_id = None
+    if not token:
         return JSONResponse(status_code=401, content={"error": "invalid or missing proxy token"})
+    if engine.verify_proxy_token(token):
+        pass  # 全局 proxy token：保持 agent_id=None
+    else:
+        aid = db.resolve_agent_token(token)
+        if aid is None:
+            return JSONResponse(status_code=401, content={"error": "invalid or missing proxy token"})
+        request.state.agent_id = aid
     # (3) vault state：valid token + LOCKED → 503
     if not engine.proxy_ready():
         return JSONResponse(status_code=503, content={"error": "vault locked or proxy not ready"})
@@ -585,6 +595,32 @@ def api_agents_status(aid: int, dek: bytes = Depends(_auth)):
         raise HTTPException(status_code=404, detail="agent 唔存在")
     a = dict(a)
     return {"id": aid, "status": _effective_status(a), "last_seen": a.get("last_seen")}
+
+
+# ---------- agents per-agent token（Phase 2 後段：per-agent 歸因）----------
+@app.post("/api/agents/{aid}/token")
+def api_agent_token_rotate(aid: int, dek: bytes = Depends(_auth)):
+    """生成 / 輪換 per-agent token，plaintext 只顯一次（hash 落 DB，唔存明文）。"""
+    if not db.get_agent(aid):
+        raise HTTPException(status_code=404, detail="agent 唔存在")
+    plaintext, _h = db.rotate_agent_token(aid)
+    return {"agent_id": aid, "proxy_token": plaintext}
+
+
+@app.delete("/api/agents/{aid}/token")
+def api_agent_token_revoke(aid: int, dek: bytes = Depends(_auth)):
+    """撤銷 per-agent token（即時生效：清 hash + 清 in-memory map）。"""
+    if not db.get_agent(aid):
+        raise HTTPException(status_code=404, detail="agent 唔存在")
+    db.clear_agent_token(aid)
+    return {"agent_id": aid, "ok": True}
+
+
+@app.get("/api/agents/{aid}/token/status")
+def api_agent_token_status(aid: int, dek: bytes = Depends(_auth)):
+    if not db.get_agent(aid):
+        raise HTTPException(status_code=404, detail="agent 唔存在")
+    return {"agent_id": aid, "exists": db.get_agent_token_hash(aid) is not None}
 
 
 # ---------------- 靜態前端 ----------------

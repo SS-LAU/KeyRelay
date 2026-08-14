@@ -12,10 +12,12 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import httpx
 import json
 import time
 import uuid
+from typing import Optional
 
 from .. import config
 from . import provider as P
@@ -184,9 +186,17 @@ async def _charge_budget(key_id: int, cost_usd: float) -> None:
         _log("budget_exceeded", key_id=key_id, spent_usd=spent, limit_usd=limit,
              action="auto_disable")
 
+# Phase 2 後段：per-agent 歸因 — contextvar 綁 agent_id 入成個 request 嘅 _log
+# （async task-scoped，唔會漏去其他並發 request；每 request 係獨立 task，context 隔離）。
+_AGENT_ID_CTX = contextvars.ContextVar("keyrelay_agent_id", default=None)
+
+
 def _log(event: str, **fields):
     """B5：只記 metadata（key_id/provider/model/policy/status/action/category/request_id）。
     activitylog 層會強制屏蔽 secret/prompt/response（formatter 層 security boundary）。"""
+    aid = _AGENT_ID_CTX.get()
+    if aid is not None:
+        fields.setdefault("agent_id", aid)
     actlog.activity.record(event, **fields)
 
 
@@ -224,7 +234,7 @@ async def _apply_failure(action, key, ne):
 
 
 # ---------------- 請求處理 ----------------
-async def handle(provider: str, incoming_body: dict, client: httpx.AsyncClient | None = None):
+async def handle(provider: str, incoming_body: dict, client: httpx.AsyncClient | None = None, agent_id: Optional[int] = None):
     """非 streaming 路徑，含 per-request retry / failover（B2）+ Smart Routing（Phase 2A/2B）。
 
     adapter 三權責（cross-provider fallback 必須）：
@@ -242,6 +252,8 @@ async def handle(provider: str, incoming_body: dict, client: httpx.AsyncClient |
       RETRY(5xx/timeout)→ record failure，揀下一條 key 再試
     budget 用晒（max_attempts）就停，唔會無限 loop。
     """
+    from .. import db
+    _AGENT_ID_CTX.set(agent_id)
     in_adapter = P.get_adapter(provider)
     nr = in_adapter.parse_incoming(incoming_body)
     controller = retry.RetryController(request_id=_rid())
@@ -304,6 +316,10 @@ async def handle(provider: str, incoming_body: dict, client: httpx.AsyncClient |
         cl = client or make_client(selected_provider)
         try:
             path, headers, body = out_adapter.serialize_request(nr, key.secret)
+            if agent_id is not None:
+                ag = db.get_agent(agent_id)
+                if ag:
+                    headers["X-KeyRelay-Agent"] = ag["name"]  # 強制 overwrite，防 client spoof
             resp = await cl.post(path, headers=headers, json=body)
         except Exception as e:
             action = classifier.classify(None, None, e)
@@ -366,7 +382,7 @@ async def handle(provider: str, incoming_body: dict, client: httpx.AsyncClient |
     raise ProxyError(503, f"no eligible key for provider {provider}")
 
 
-async def handle_stream(provider: str, incoming_body: dict, client: httpx.AsyncClient | None = None):
+async def handle_stream(provider: str, incoming_body: dict, client: httpx.AsyncClient | None = None, agent_id: Optional[int] = None):
     """Streaming 路徑（B2）：SSE retry boundary + Smart Routing（Phase 2A/2B）。
 
     boundary（docs/04-proxy.md §4 / B2 review red line）：
@@ -379,6 +395,8 @@ async def handle_stream(provider: str, incoming_body: dict, client: httpx.AsyncC
       - 跨 provider → 整條 buffer 落嚟，轉碼成 in_adapter（client）格式嘅單一 SSE 完結，
         唔會夾雜唔同 provider 嘅 SSE 格式
     """
+    from .. import db
+    _AGENT_ID_CTX.set(agent_id)
     in_adapter = P.get_adapter(provider)
     nr = in_adapter.parse_incoming(incoming_body)
     controller = retry.RetryController(request_id=_rid())
@@ -440,6 +458,10 @@ async def handle_stream(provider: str, incoming_body: dict, client: httpx.AsyncC
             if cl is None:
                 cl = make_client(selected_provider)
             path, headers, body = out_adapter.serialize_request(nr, key.secret)
+            if agent_id is not None:
+                ag = db.get_agent(agent_id)
+                if ag:
+                    headers["X-KeyRelay-Agent"] = ag["name"]  # 強制 overwrite，防 client spoof
             try:
                 async with cl.stream("POST", path, headers=headers, json=body) as resp:
                     if resp.status_code != 200:

@@ -23,11 +23,11 @@ async def chat_completions(request: Request):
         return _err("invalid JSON", 400)
     if body.get("stream"):
         return StreamingResponse(
-            _stream("openai", body),
+            _stream("openai", body, getattr(request.state, "agent_id", None)),
             media_type="text/event-stream",
         )
     try:
-        return await engine.handle("openai", body)
+        return await engine.handle("openai", body, agent_id=getattr(request.state, "agent_id", None))
     except engine.ProxyError as e:
         return _err(e.detail, e.status)
 
@@ -40,11 +40,11 @@ async def messages(request: Request):
         return _err("invalid JSON", 400)
     if body.get("stream"):
         return StreamingResponse(
-            _stream("anthropic", body),
+            _stream("anthropic", body, getattr(request.state, "agent_id", None)),
             media_type="text/event-stream",
         )
     try:
-        return await engine.handle("anthropic", body)
+        return await engine.handle("anthropic", body, agent_id=getattr(request.state, "agent_id", None))
     except engine.ProxyError as e:
         return _err(e.detail, e.status)
 
@@ -76,9 +76,9 @@ async def models():
     return {"object": "list", "data": data}
 
 
-async def _stream(provider: str, body: dict):
+async def _stream(provider: str, body: dict, agent_id=None):
     try:
-        async for chunk in engine.handle_stream(provider, body):
+        async for chunk in engine.handle_stream(provider, body, agent_id=agent_id):
             yield chunk
     except engine.ProxyError as e:
         yield f"event: error\ndata: {e.status} {e.detail}\n\n".encode("utf-8")
