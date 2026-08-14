@@ -139,6 +139,14 @@ class CredReq(BaseModel):
     owner_id: Optional[int] = None  # 管理員指定 owner；一般 user 唔填（用自己）
 
 
+class AgentReq(BaseModel):
+    name: str
+    type: str = "custom"            # codex | claude_code | opencode | custom
+    api_base_url: str = ""
+    config_path: str = ""
+    credential_id: Optional[int] = None
+
+
 class ResetReq(BaseModel):
     recovery_key: str
     new_password: str
@@ -432,6 +440,80 @@ def api_backup(dek: bytes = Depends(_auth)):
 def api_backup_import(payload: dict, dek: bytes = Depends(_auth)):
     db.import_backup(payload)
     return {"ok": True}
+
+
+# ---------------- Agent Management（PRD §3 1.8 IDE 連接狀態）----------------
+def _agent_status(a: dict) -> str:
+    """Phase 1 粗分：綁咗存在嘅 credential → configured；否則 pending。
+    精確「connected」（per-agent 歸因）留 Phase 2 加 X-KeyRelay-Agent header。"""
+    cid = a.get("credential_id")
+    if cid is None:
+        return "pending"
+    with db._conn() as c:
+        row = c.execute("SELECT id FROM credentials WHERE id=?", (cid,)).fetchone()
+    return "configured" if row else "pending"
+
+
+@app.get("/api/agents")
+def api_agents_list(dek: bytes = Depends(_auth)):
+    agents = db.list_agents()
+    for a in agents:
+        a["status"] = _agent_status(a)
+    return {"agents": agents}
+
+
+@app.post("/api/agents")
+def api_agents_create(req: AgentReq, request: Request, dek: bytes = Depends(_auth)):
+    if req.type not in ("codex", "claude_code", "opencode", "custom"):
+        raise HTTPException(status_code=400, detail="type 必須係 codex / claude_code / opencode / custom")
+    if req.credential_id is not None:
+        with db._conn() as c:
+            row = c.execute("SELECT owner_id FROM credentials WHERE id=?", (req.credential_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="credential 唔存在")
+        if request.state.role != "admin" and row["owner_id"] not in (None, request.state.uid):
+            raise HTTPException(status_code=403, detail="唔係你嘅 credential")
+    cid = db.add_agent(req.name, req.type, req.api_base_url, req.config_path, req.credential_id)
+    return {"id": cid}
+
+
+@app.get("/api/agents/{aid}")
+def api_agents_get(aid: int, dek: bytes = Depends(_auth)):
+    a = db.get_agent(aid)
+    if not a:
+        raise HTTPException(status_code=404, detail="agent 唔存在")
+    a = dict(a)
+    a["status"] = _agent_status(a)
+    return {"agent": a}
+
+
+@app.patch("/api/agents/{aid}")
+def api_agents_patch(aid: int, req: AgentReq, dek: bytes = Depends(_auth)):
+    a = db.get_agent(aid)
+    if not a:
+        raise HTTPException(status_code=404, detail="agent 唔存在")
+    fields = req.model_dump(exclude_unset=True)
+    if "type" in fields and fields["type"] not in ("codex", "claude_code", "opencode", "custom"):
+        raise HTTPException(status_code=400, detail="type 唔合法")
+    db.update_agent(aid, **fields)
+    return {"ok": True}
+
+
+@app.delete("/api/agents/{aid}")
+def api_agents_delete(aid: int, dek: bytes = Depends(_auth)):
+    if not db.get_agent(aid):
+        raise HTTPException(status_code=404, detail="agent 唔存在")
+    db.delete_agent(aid)
+    return {"ok": True}
+
+
+@app.get("/api/agents/{aid}/status")
+def api_agents_status(aid: int, dek: bytes = Depends(_auth)):
+    a = db.get_agent(aid)
+    if not a:
+        raise HTTPException(status_code=404, detail="agent 唔存在")
+    a = dict(a)
+    return {"id": aid, "status": _agent_status(a), "last_seen": a.get("last_seen")}
 
 
 # ---------------- 靜態前端 ----------------

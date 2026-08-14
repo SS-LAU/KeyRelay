@@ -69,6 +69,21 @@ def init_db():
                 revoked_at TEXT
             )"""
         )
+        # Phase 1：Agent Management（PRD §3 1.8 IDE 連接狀態）— 手動新增 + 狀態監控；自動掃描留 Phase 2
+        c.execute(
+            """CREATE TABLE IF NOT EXISTS agents (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                type TEXT NOT NULL DEFAULT 'custom',
+                api_base_url TEXT NOT NULL DEFAULT '',
+                config_path TEXT NOT NULL DEFAULT '',
+                credential_id INTEGER,
+                status TEXT NOT NULL DEFAULT 'pending',
+                last_seen TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )"""
+        )
 
 
 def _add_col(c, table, col, definition):
@@ -444,6 +459,46 @@ def list_provider_models() -> list:
 def delete_cred(cred_id: int):
     with _conn() as c:
         c.execute("DELETE FROM credentials WHERE id=?", (cred_id,))
+
+
+# ---------- agents（PRD §3 1.8 IDE 連接狀態；Phase 1 手動新增 + 狀態監控）----------
+def add_agent(name, type_, api_base_url="", config_path="", credential_id=None) -> int:
+    now = dt.datetime.now(dt.timezone.utc).isoformat()
+    with _conn() as c:
+        cur = c.execute(
+            """INSERT INTO agents(name, type, api_base_url, config_path, credential_id, status, created_at, updated_at)
+               VALUES(?,?,?,?,?,?,?,?)""",
+            (name, type_, api_base_url, config_path, credential_id, "pending", now, now),
+        )
+        return cur.lastrowid
+
+
+def list_agents() -> list:
+    with _conn() as c:
+        return [dict(r) for r in c.execute("SELECT * FROM agents ORDER BY updated_at DESC").fetchall()]
+
+
+def get_agent(aid: int):
+    with _conn() as c:
+        return c.execute("SELECT * FROM agents WHERE id=?", (aid,)).fetchone()
+
+
+def update_agent(aid: int, **fields):
+    allowed = {"name", "type", "api_base_url", "config_path", "credential_id", "status", "last_seen"}
+    fields = {k: v for k, v in fields.items() if k in allowed}
+    if not fields:
+        return
+    sets = ", ".join(f"{k}=?" for k in fields)
+    with _conn() as c:
+        c.execute(
+            f"UPDATE agents SET {sets}, updated_at=? WHERE id=?",
+            tuple(fields.values()) + (dt.datetime.now(dt.timezone.utc).isoformat(), aid),
+        )
+
+
+def delete_agent(aid: int):
+    with _conn() as c:
+        c.execute("DELETE FROM agents WHERE id=?", (aid,))
 
 
 # ---------- 統計 ----------
