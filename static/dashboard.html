@@ -243,6 +243,22 @@ tr.flash td{animation:flash 1.6s ease}
 .bud-bar{position:relative;height:8px;flex:1;min-width:90px;background:var(--panel-2);border-radius:99px;overflow:hidden;display:inline-block;vertical-align:middle;margin-right:8px}
 .bud-bar > i{display:block;height:100%;border-radius:99px;background:var(--signal)}
 .empty-cell{color:var(--txt-3);text-align:center;padding:16px;font-size:13px}
+/* per-agent token 按鈕 + 彈窗 */
+.token-cell{display:flex;gap:6px;flex-wrap:wrap}
+.tok-btn{background:var(--bg-2);border:1px solid var(--line);color:var(--txt-2);padding:4px 10px;font-size:11px;border-radius:var(--r);cursor:pointer;transition:var(--t);white-space:nowrap}
+.tok-btn:hover{border-color:var(--signal);color:var(--signal)}
+.tok-btn.revoke:hover{border-color:var(--danger);color:var(--danger)}
+.tok-btn.status:hover{border-color:var(--key);color:var(--key)}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:50;padding:20px}
+.modal[hidden]{display:none}
+.modal-box{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:22px;max-width:460px;width:100%;box-shadow:0 20px 60px rgba(0,0,0,.4)}
+.modal-box h3{margin:0 0 8px;font-size:15px}
+.modal-sub{margin:0 0 14px;font-size:12.5px;color:var(--txt-3);line-height:1.6}
+.token-show{display:flex;gap:8px;align-items:center;background:var(--bg-2);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.token-show code{font-family:var(--font-mono);font-size:12px;word-break:break-all;flex:1}
+.tok-copy,.tok-close{background:var(--signal);color:#fff;border:none;padding:6px 14px;border-radius:8px;font-size:12px;cursor:pointer;white-space:nowrap}
+.tok-close{background:var(--bg-2);color:var(--txt);border:1px solid var(--line)}
+.modal-actions{margin-top:14px;display:flex;justify-content:flex-end}
 </style>
 </head>
 <body>
@@ -391,7 +407,7 @@ tr.flash td{animation:flash 1.6s ease}
         </form>
         <div class="tablewrap">
           <table>
-            <thead><tr><th>名稱</th><th>類型</th><th>API Base</th><th>Config Path</th><th>綁定憑證</th><th>狀態</th><th></th></tr></thead>
+            <thead><tr><th>名稱</th><th>類型</th><th>API Base</th><th>Config Path</th><th>綁定憑證</th><th>Token</th><th>狀態</th><th></th></tr></thead>
             <tbody id="agent-body"></tbody>
           </table>
         </div>
@@ -410,6 +426,7 @@ tr.flash td{animation:flash 1.6s ease}
    - 現為演示：USE_DEMO=true 提供模擬數據，banner 已誠實標註。
    ========================================================================= */
 const USE_DEMO = true;
+let SESSION_TOKEN = null; /* 由登入流程設定（JWT session）；live 模式 api() 會自動帶上 Authorization。原型無登入 UI，故預設 null。 */
 
 /* ---------- 健康狀態 → 授權 SVG glyph（唔用 emoji） ---------- */
 function healthGlyph(state){
@@ -657,7 +674,9 @@ function agentBadge(status){
   return `<span class="abadge ${s.c}">${s.t}</span>`;
 }
 async function api(method,path,body){
-  const r=await fetch(path,{method,headers:{'Content-Type':'application/json','Origin':'http://127.0.0.1:18317'},body:body?JSON.stringify(body):undefined});
+  const headers={'Content-Type':'application/json','Origin':'http://127.0.0.1:18317'};
+  if(SESSION_TOKEN) headers['Authorization']='Bearer '+SESSION_TOKEN;
+  const r=await fetch(path,{method,headers,body:body?JSON.stringify(body):undefined});
   if(!r.ok) throw new Error((await r.text())||r.status);
   return r.status===204?{}:r.json();
 }
@@ -696,6 +715,11 @@ async function loadAgents(){
       <td class="num-cell">${ag.api_base_url||'—'}</td>
       <td class="num-cell">${ag.config_path||'—'}</td>
       <td class="num-cell">${cred}</td>
+      <td class="token-cell">
+        <button class="tok-btn rotate" data-id="${ag.id}" title="生成／輪換 token（只顯一次明文）">輪換</button>
+        <button class="tok-btn revoke" data-id="${ag.id}" title="撤銷 token">撤銷</button>
+        <button class="tok-btn status" data-id="${ag.id}" title="查看 token 是否存在">狀態</button>
+      </td>
       <td>${agentBadge(ag.status)}</td>
       <td><button class="del-btn" data-id="${ag.id}">刪除</button></td>`;
     body.appendChild(tr);
@@ -705,7 +729,35 @@ async function loadAgents(){
     if(USE_DEMO){ const i=DEMO_AGENTS.findIndex(x=>x.id==b.dataset.id); if(i>=0)DEMO_AGENTS.splice(i,1); loadAgents(); }
     else{ await api('DELETE',`/api/agents/${b.dataset.id}`); loadAgents(); }
   }));
+  body.querySelectorAll('.tok-btn.rotate').forEach(b=>b.addEventListener('click',async()=>{
+    if(USE_DEMO){ showTokenModal('kr_demo_'+Math.random().toString(36).slice(2,18)); return; }
+    try{ const r=await api('POST',`/api/agents/${b.dataset.id}/token`); showTokenModal(r.proxy_token); }
+    catch(e){ alert('輪換失敗：'+e); }
+  }));
+  body.querySelectorAll('.tok-btn.revoke').forEach(b=>b.addEventListener('click',async()=>{
+    if(!confirm('撤銷呢個 agent 嘅 token？撤銷後佢哋要用新 token 先入到門。'))return;
+    if(USE_DEMO){ alert('演示模式：未真正撤銷'); return; }
+    try{ await api('DELETE',`/api/agents/${b.dataset.id}/token`); alert('已撤銷 token'); }
+    catch(e){ alert('撤銷失敗：'+e); }
+  }));
+  body.querySelectorAll('.tok-btn.status').forEach(b=>b.addEventListener('click',async()=>{
+    if(USE_DEMO){ alert('演示模式：未接 live'); return; }
+    try{ const r=await api('GET',`/api/agents/${b.dataset.id}/token/status`); alert(r.exists?'呢個 agent 已有 token':'呢個 agent 暫時無 token（撳「輪換」生成）'); }
+    catch(e){ alert('查詢失敗：'+e); }
+  }));
 }
+/* Token 明文彈窗邏輯（rotate 後只顯一次） */
+function showTokenModal(token){
+  $('#token-text').textContent=token;
+  $('#token-modal').hidden=false;
+}
+$('#token-close').addEventListener('click',()=>{ $('#token-modal').hidden=true; });
+$('#token-modal').addEventListener('click',e=>{ if(e.target.id==='token-modal') $('#token-modal').hidden=true; });
+$('#token-copy').addEventListener('click',async()=>{
+  const t=$('#token-text').textContent;
+  try{ await navigator.clipboard.writeText(t); $('#token-copy').textContent='已複製'; setTimeout(()=>{ $('#token-copy').textContent='複製'; },1500); }
+  catch(e){ alert('複製失敗，請人手揀選：'+t); }
+});
 $('#agent-form').addEventListener('submit',async e=>{
   e.preventDefault();
   const f=e.target;
@@ -781,5 +833,14 @@ $('#refresh-btn').addEventListener('click',load);
 load();
 setInterval(load, 30000);  // 30s 健康檢查：週期刷新健康 / 指標 / 額度（live 模式即時反映 upstream 狀態）
 </script>
+<!-- Token 明文彈窗：rotate 後只顯一次 -->
+<div id="token-modal" class="modal" hidden>
+  <div class="modal-box">
+    <h3>Per-Agent Token（只顯一次）</h3>
+    <p class="modal-sub">複製落你個 agent 配置（例如 Codex / Claude Code / OpenCode 嘅 API key）。關咗就再睇唔到，要再輪換。</p>
+    <div class="token-show"><code id="token-text"></code><button id="token-copy" class="tok-copy">複製</button></div>
+    <div class="modal-actions"><button id="token-close" class="tok-close">我記低咗，關咗</button></div>
+  </div>
+</div>
 </body>
 </html>
