@@ -535,6 +535,71 @@ def delete_cred(cred_id: int):
         c.execute("DELETE FROM credentials WHERE id=?", (cred_id,))
 
 
+# ---------- search（Phase 3：跨 credential / agent / event 搜尋，metadata-only）----------
+def search(q: str = "", type_: str = "all", limit: int = 20, offset: int = 0):
+    q = (q or "").strip().lower()
+    out = []
+    with _conn() as c:
+        if type_ in ("all", "credential"):
+            rows = c.execute("""
+                SELECT 'credential' AS src, id AS row_id, name AS title, category, tags, provider, updated_at
+                FROM credentials
+                ORDER BY updated_at DESC
+            """).fetchall()
+            for r in rows:
+                if not q:
+                    out.append(dict(r))
+                    continue
+                hay = " ".join([
+                    r["title"] or "",
+                    r["category"] or "",
+                    r["provider"] or "",
+                    r["tags"] or "",
+                ]).lower()
+                if q in hay:
+                    out.append(dict(r))
+        if type_ in ("all", "agent"):
+            rows = c.execute("""
+                SELECT 'agent' AS src, id AS row_id, name AS title, type AS category,
+                       status AS provider, '' AS tags, updated_at
+                FROM agents
+                ORDER BY updated_at DESC
+            """).fetchall()
+            for r in rows:
+                if not q:
+                    out.append(dict(r))
+                    continue
+                hay = " ".join([
+                    r["title"] or "",
+                    r["category"] or "",
+                    r["provider"] or "",
+                ]).lower()
+                if q in hay:
+                    out.append(dict(r))
+        if type_ in ("all", "event"):
+            rows = c.execute("""
+                SELECT 'event' AS src, id AS row_id, event AS title, category,
+                       provider, agent_id AS tags, ts AS updated_at
+                FROM events
+                ORDER BY ts DESC
+            """).fetchall()
+            for r in rows:
+                if not q:
+                    out.append(dict(r))
+                    continue
+                hay = " ".join([
+                    r["title"] or "",
+                    r["category"] or "",
+                    r["provider"] or "",
+                    str(r["tags"] or ""),
+                ]).lower()
+                if q in hay:
+                    out.append(dict(r))
+    total = len(out)
+    out = out[offset : offset + limit]
+    return {"total": total, "items": out}
+
+
 # ---------- agents（PRD §3 1.8 IDE 連接狀態；Phase 1 手動新增 + 狀態監控）----------
 def add_agent(name, type_, api_base_url="", config_path="", credential_id=None) -> int:
     now = dt.datetime.now(dt.timezone.utc).isoformat()

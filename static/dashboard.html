@@ -305,6 +305,9 @@ tr.flash td{animation:flash 1.6s ease}
         <a data-view="agents">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/><path d="M7 10l5 5 5-5M12 15V3"/></svg>
           代理管理</a>
+        <a data-view="search">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.3-4.3"/></svg>
+          搜尋</a>
         <a data-view="users">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 11a3 3 0 1 0 0-6M21 20a6 6 0 0 0-5-5.9"/></svg>
           用戶管理</a>
@@ -434,6 +437,19 @@ tr.flash td{animation:flash 1.6s ease}
           </table>
         </div>
         <div id="agent-empty"></div>
+      </div>
+
+      <div id="view-search" style="display:none">
+        <div class="shead"><h2>搜尋</h2><span class="hint">跨憑證 / 代理 / 事件</span></div>
+        <form class="user-form" id="search-form" autocomplete="off">
+          <div class="fld"><label>關鍵字</label><input id="search-q" placeholder="名稱 / 標籤 / provider…" /></div>
+          <div class="fld"><label>類型</label>
+            <select id="search-type"><option value="all">全部</option><option value="credential">憑證</option><option value="agent">代理</option><option value="event">事件</option></select>
+          </div>
+          <button class="add-btn" type="submit">搜尋</button>
+        </form>
+        <div class="tablewrap"><table><thead><tr><th>類型</th><th>名稱</th><th>狀態</th><th>更新時間</th></tr></thead><tbody id="search-body"></tbody></table></div>
+        <div id="search-empty"></div>
       </div>
 
       <!-- ============ SETTINGS VIEW (Phase 3) ============ -->
@@ -954,6 +970,23 @@ $('#user-form').addEventListener('submit',async e=>{
 });
 
 /* ---------- 設定（Phase 3） ---------- */
+async function loadSearch(){
+  const q=$('#search-q').value||'';
+  const type=$('#search-type').value||'all';
+  const body=document.getElementById('search-body');
+  const empty=document.getElementById('search-empty');
+  body.innerHTML='';
+  empty.innerHTML='搜尋中…';
+  api('GET','/api/search',null,{q,type,limit:20,offset:0}).then(r=>{
+    empty.innerHTML='';
+    if(!r.items||r.items.length===0){ empty.innerHTML='冇結果'; return; }
+    r.items.forEach(it=>{
+      const tr=document.createElement('tr');
+      tr.innerHTML='<td>'+it.src+'</td><td>'+(it.title||'—')+'</td><td>'+(it.category||it.provider||'—')+'</td><td>'+(it.updated_at||'—')+'</td>';
+      body.appendChild(tr);
+    });
+  }).catch(()=>{ empty.innerHTML='載入失敗'; });
+}
 async function renderSettings(){
   const status=$('#settings-status'); status.textContent='載入中...';
   try{
@@ -975,6 +1008,25 @@ $('#settings-form').addEventListener('submit',async e=>{
   }catch(e){ alert('儲存失敗：'+e); }
 });
 
+$('#search-form').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const f=e.target;
+  const q=(f.q||$('#search-q')).value||'';
+  const type=(f.type||$('#search-type')).value||'all';
+  const body=document.getElementById('search-body');
+  const empty=document.getElementById('search-empty');
+  body.innerHTML=''; empty.innerHTML='搜尋中…';
+  api('GET','/api/search',null,{q,type,limit:20,offset:0}).then(r=>{
+    empty.innerHTML='';
+    if(!r.items||r.items.length===0){ empty.innerHTML='冇結果'; return; }
+    r.items.forEach(it=>{
+      const tr=document.createElement('tr');
+      tr.innerHTML='<td>'+it.src+'</td><td>'+(it.title||'—')+'</td><td>'+(it.category||it.provider||'—')+'</td><td>'+(it.updated_at||'—')+'</td>';
+      body.appendChild(tr);
+    });
+  }).catch(()=>{ empty.innerHTML='載入失敗'; });
+});
+
 /* ---------- 視圖切換 ---------- */
 function setView(v){
   document.querySelectorAll('.nav a').forEach(a=>a.classList.toggle('active',a.dataset.view===v));
@@ -983,9 +1035,10 @@ function setView(v){
   $('#view-agents').style.display = v==='agents'?'block':'none';
   $('#view-users').style.display = v==='users'?'block':'none';
   $('#view-settings').style.display = v==='settings'?'block':'none';
-  $('#view-title').textContent = v==='vault'?'憑證庫':v==='agents'?'代理管理':v==='users'?'用戶管理':v==='settings'?'設定':'儀表板';
-  $('#view-crumb').textContent = v==='vault'?'只讀預覽 · 跳轉自「需要處理」':v==='agents'?'Phase 1 · 手動新增 + 狀態監控':v==='users'?'Phase 2D · 多 user 管理（admin 專用）':v==='settings'?'Phase 3 · 本地設定':'營運概覽 · 本地優先';
+  $('#view-title').textContent = v==='vault'?'憑證庫':v==='agents'?'代理管理':v==='search'?'搜尋':v==='users'?'用戶管理':v==='settings'?'設定':'儀表板';
+  $('#view-crumb').textContent = v==='vault'?'只讀預覽 · 跳轉自「需要處理」':v==='agents'?'Phase 1 · 手動新增 + 狀態監控':v==='search'?'跨憑證 / 代理 / 事件':v==='users'?'Phase 2D · 多 user 管理（admin 專用）':v==='settings'?'Phase 3 · 本地設定':'營運概覽 · 本地優先';
   if(v==='agents') loadAgents();
+  if(v==='search') loadSearch();
   if(v==='users') loadUsers();
   if(v==='settings') renderSettings();
 }

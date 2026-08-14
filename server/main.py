@@ -647,13 +647,20 @@ def api_agent_token_status(aid: int, dek: bytes = Depends(_auth)):
 # ---------- events（Phase 3）----------
 @app.get("/api/events")
 def api_events(limit: int = 50, offset: int = 0,
-               type: str = Query(None), key_id: int = Query(None),
-               provider: str = Query(None), dek: bytes = Depends(_auth)):
-    return {"events": db.list_events(limit=limit, offset=offset,
-                                    event_type=type, key_id=key_id, provider=provider)}
+ type: str = Query(None), key_id: int = Query(None),
+ provider: str = Query(None), dek: bytes = Depends(_auth)):
+ return {"events": db.list_events(limit=limit, offset=offset,
+ event_type=type, key_id=key_id, provider=provider)}
 
 
-# ---------------- 靜態前端 ----------------
+@app.get("/api/search")
+def api_search(q: str = "", type: str = "all",
+ limit: int = 20, offset: int = 0,
+ dek: bytes = Depends(_auth)):
+ return db.search(q=q.strip(), type_=type.lower().strip(),
+ limit=limit, offset=offset)
+
+
 app.mount("/", StaticFiles(directory=config.STATIC_DIR, html=True), name="static")
 
 
