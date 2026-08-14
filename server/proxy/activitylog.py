@@ -16,13 +16,27 @@ formatter 層（_sanitize）強制屏蔽 forbidden 欄位，即使 caller 誤傳
 from __future__ import annotations
 
 import logging
+import os
 import re
 import time
 from typing import Any, Optional
 
+# 日誌開關：env KEYRELAY_LOG_LEVEL 控制（off/none/false/0/空 → 完全靜音；
+# info/debug/warning → 經 stderr 輸出）。預設 warning 等同舊有靜音行為（.info 被 level 擋）。
 logger = logging.getLogger("keyrelay.activity")
-if not logger.handlers:
-    logger.addHandler(logging.NullHandler())
+_LEVEL = os.environ.get("KEYRELAY_LOG_LEVEL", "warning").strip().lower()
+if _LEVEL in ("off", "none", "false", "0", ""):
+    if not logger.handlers:
+        logger.addHandler(logging.NullHandler())
+    logger.propagate = False
+else:
+    _lvl = getattr(logging, _LEVEL.upper(), logging.WARNING)
+    logger.setLevel(_lvl)
+    if not logger.handlers:
+        _h = logging.StreamHandler()
+        _h.setLevel(_lvl)
+        _h.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
+        logger.addHandler(_h)
     logger.propagate = False
 
 

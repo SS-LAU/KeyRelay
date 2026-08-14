@@ -234,6 +234,9 @@ tr.flash td{animation:flash 1.6s ease}
   .grid{grid-template-columns:1fr}
   .panel{grid-column:span 1!important}
 }
+.bud-bar{position:relative;height:8px;flex:1;min-width:90px;background:var(--panel-2);border-radius:99px;overflow:hidden;display:inline-block;vertical-align:middle;margin-right:8px}
+.bud-bar > i{display:block;height:100%;border-radius:99px;background:var(--signal)}
+.empty-cell{color:var(--txt-3);text-align:center;padding:16px;font-size:13px}
 </style>
 </head>
 <body>
@@ -343,6 +346,15 @@ tr.flash td{animation:flash 1.6s ease}
           </table>
         </div>
 
+        <!-- Budget monitoring -->
+        <div class="shead"><h2>額度監控</h2><span class="count" id="budget-count">0 keys</span><span class="hint">來源 /api/budget（per-key 每日 cost 上限 + 已用，超額即停用）</span></div>
+        <div class="tablewrap">
+          <table>
+            <thead><tr><th>憑證</th><th>每日上限</th><th>已用</th><th>用量</th><th>狀態</th></tr></thead>
+            <tbody id="budget-body"></tbody>
+          </table>
+        </div>
+
         <!-- Recent events -->
         <div class="shead"><h2>最近事件</h2><span class="hint">failover · rate-limit · error timeline</span></div>
         <div id="events"></div>
@@ -431,7 +443,12 @@ const DEMO = {
       "4":{name:"legacy-金鑰",requests:0,success:0,failures:0,total_tokens:0}
     },
     by_provider:{openai:{requests:974,success:927,failures:47},anthropic:{requests:310,success:276,failures:34}}
-  }
+  },
+  budget:{ budgets:[
+    {key_id:1,key_name:"gpt-4o-主力",limit_usd:5.0,spent_usd:1.82,remaining_usd:3.18,exceeded:false},
+    {key_id:2,key_name:"claude-主力",limit_usd:5.0,spent_usd:4.91,remaining_usd:0.09,exceeded:false},
+    {key_id:3,key_name:"gpt-備援",limit_usd:2.0,spent_usd:0.64,remaining_usd:1.36,exceeded:false}
+  ]}
 };
 
 /* 演示用 agent（USE_DEMO 時 render；實際接 live 會由 /api/agents 取） */
@@ -443,10 +460,14 @@ const DEMO_AGENTS = [
 /* ---------- 真實取數（接入點） ---------- */
 async function getState(){
   if(USE_DEMO) return DEMO;
-  // 真實實作骨架（需 session token + CSRF header）：
-  // const h = await api('GET','/api/health'); const m = await api('GET','/api/metrics'); const d = await api('GET','/api/dashboard');
-  // return {health:h, metrics:m, dashboard:d};
-  return DEMO;
+  // 真實接入：並行取健康 / 指標 / 儀表板 / 額度；失敗由 load() 統一 catch
+  const [h, m, d, b] = await Promise.all([
+    api('GET','/api/health'),
+    api('GET','/api/metrics'),
+    api('GET','/api/dashboard'),
+    api('GET','/api/budget')
+  ]);
+  return {health:h, metrics:m, dashboard:d, budget:b};
 }
 
 /* ---------- 工具 ---------- */
@@ -593,6 +614,34 @@ function renderVaultPeek(h){
   });
 }
 
+/* ---------- 渲染：額度監控 ---------- */
+function renderBudget(b){
+  const list = (b && Array.isArray(b.budgets)) ? b.budgets : [];
+  $('#budget-count').textContent = list.length + ' keys';
+  const body = $('#budget-body'); body.innerHTML='';
+  if(list.length===0){
+    body.innerHTML = `<tr><td colspan="5" class="empty-cell">尚未設定任何額度上限（POST /api/budget 指定 key_id + limit_usd）</td></tr>`;
+    return;
+  }
+  list.forEach(x=>{
+    const limit = x.limit_usd||0, spent = x.spent_usd||0;
+    const pct = limit>0 ? Math.min(100, spent/limit*100) : 0;
+    const over = !!x.exceeded || (limit>0 && spent>=limit);
+    const warn = !over && pct>=80;
+    const barColor = over?'var(--danger)':warn?'var(--key)':'var(--signal)';
+    const label = over?'超額 · 已停用':warn?'接近上限':'正常';
+    const name = x.key_name || ('key#'+x.key_id);
+    const tr=document.createElement('tr');
+    tr.innerHTML = `
+      <td><div class="name"><span class="ava">${name[0]}</span>${name}</div></td>
+      <td class="num-cell">$${limit.toFixed(2)}</td>
+      <td class="num-cell">$${spent.toFixed(2)}</td>
+      <td><span class="bud-bar"><i style="width:${pct}%;background:${barColor}"></i></span><span class="val">${pct.toFixed(0)}%</span></td>
+      <td><span style="color:${barColor};font-weight:600">${label}</span></td>`;
+    body.appendChild(tr);
+  });
+}
+
 /* ---------- 代理管理（Phase 1） ---------- */
 const AGENT_LABEL = {codex:"Codex",claude_code:"Claude Code",opencode:"OpenCode",custom:"Custom"};
 function agentBadge(status){
@@ -687,13 +736,14 @@ async function load(){
   // skeleton
   $('#gw-keys').textContent='·'; $('#m-sr').classList.add('sk');
   try{
-    const {health:h, metrics:m, dashboard:d} = await getState();
+    const {health:h, metrics:m, dashboard:d, budget:b} = await getState();
     renderGateway(h);
     renderTriage(buildTriage(h,m,d));
     renderMetrics(m);
     renderHealth(h,m);
     renderEvents();
     renderVaultPeek(h);
+    renderBudget(b);
     loadAgents();
   }catch(e){
     $('#events').innerHTML=`<div class="empty"><div class="et">無法載入</div><div class="es">${String(e)}</div></div>`;
@@ -704,6 +754,7 @@ async function load(){
 }
 $('#refresh-btn').addEventListener('click',load);
 load();
+setInterval(load, 30000);  // 30s 健康檢查：週期刷新健康 / 指標 / 額度（live 模式即時反映 upstream 狀態）
 </script>
 </body>
 </html>

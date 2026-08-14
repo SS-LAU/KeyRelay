@@ -12,6 +12,9 @@ HOST = "127.0.0.1"
 PORT = 18317
 EXPECTED_ORIGIN = f"http://{HOST}:{PORT}"
 
+# 日誌開關：env KEYRELAY_LOG_LEVEL 控制。off/none → 完全靜音；info/debug/warning → stderr 輸出
+LOG_LEVEL = os.environ.get("KEYRELAY_LOG_LEVEL", "warning").strip().lower()
+
 # 閒置自鎖
 IDLE_TIMEOUT = 15 * 60  # 秒
 
