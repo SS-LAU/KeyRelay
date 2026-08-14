@@ -7,6 +7,8 @@
 """
 import time
 import secrets
+import httpx
+import datetime as dt
 from typing import Optional
 
 from fastapi import FastAPI, Request, HTTPException, Depends
@@ -454,12 +456,81 @@ def _agent_status(a: dict) -> str:
     return "configured" if row else "pending"
 
 
+# Phase 2 精細狀態（已掃描）優先；未掃描（預設 pending/configured）先粗分
+_FINE_STATUSES = ("connected", "degraded", "error", "misconfigured")
+
+
+def _effective_status(a: dict) -> str:
+    """列表/詳情用：若已掃描出精細狀態就返佢，否則粗分。"""
+    s = a.get("status")
+    if s in _FINE_STATUSES:
+        return s
+    return _agent_status(a)
+
+
+def _probe_agent(a: dict) -> dict:
+    """Phase 2 自動掃描：對 agent 嘅 api_base_url 做真·連通性探測。
+
+    - 冇 / 唔合法 URL → misconfigured
+    - 收到 HTTP 回應 → connected（host 在，401/403 都當 reachable）
+    - 5xx / 其他 4xx → degraded
+    - 連唔到 / timeout → error
+    """
+    base = (a.get("api_base_url") or "").strip()
+    if not base:
+        return {"status": "misconfigured", "latency_ms": None, "detail": "未配置 API Base URL"}
+    if not base.startswith(("http://", "https://")):
+        return {"status": "misconfigured", "latency_ms": None, "detail": "API Base URL 必須係 http(s)://"}
+    try:
+        with httpx.Client(trust_env=False, timeout=3.0, follow_redirects=False) as cli:
+            t0 = time.monotonic()
+            r = cli.get(base)
+            latency = round((time.monotonic() - t0) * 1000, 1)
+        code = r.status_code
+        if code >= 500:
+            return {"status": "degraded", "latency_ms": latency, "detail": f"upstream 返 {code}"}
+        if code in (401, 403):
+            return {"status": "connected", "latency_ms": latency, "detail": f"reachable（{code}，需要 auth）"}
+        if code >= 400:
+            return {"status": "degraded", "latency_ms": latency, "detail": f"upstream 返 {code}"}
+        return {"status": "connected", "latency_ms": latency, "detail": f"OK（{code}）"}
+    except httpx.TimeoutException:
+        return {"status": "error", "latency_ms": None, "detail": "探測超時 (3s)"}
+    except httpx.HTTPError as e:
+        return {"status": "error", "latency_ms": None, "detail": f"連接失敗: {type(e).__name__}"}
+
+
 @app.get("/api/agents")
 def api_agents_list(dek: bytes = Depends(_auth)):
     agents = db.list_agents()
     for a in agents:
-        a["status"] = _agent_status(a)
+        a["status"] = _effective_status(a)
     return {"agents": agents}
+
+
+@app.get("/api/agents/scan")
+def api_agents_scan(dek: bytes = Depends(_auth)):
+    """Phase 2 自動掃描：對每個 agent 嘅 api_base_url 做連通性探測，
+    持久化 status + last_seen，返每個 agent 嘅精細狀態 + latency。
+
+    必須註冊喺 /api/agents/{aid} 之前，否則 'scan' 會被當 int 路徑參數 → 422。
+    """
+    agents = db.list_agents()
+    results = []
+    now = dt.datetime.now(dt.timezone.utc).isoformat()
+    for a in agents:
+        a = dict(a)
+        probe = _probe_agent(a)
+        db.update_agent(a["id"], status=probe["status"], last_seen=now)
+        results.append({
+            "id": a["id"],
+            "name": a["name"],
+            "status": probe["status"],
+            "latency_ms": probe["latency_ms"],
+            "detail": probe["detail"],
+            "last_seen": now,
+        })
+    return {"agents": results, "scanned_at": now}
 
 
 @app.post("/api/agents")
@@ -483,7 +554,7 @@ def api_agents_get(aid: int, dek: bytes = Depends(_auth)):
     if not a:
         raise HTTPException(status_code=404, detail="agent 唔存在")
     a = dict(a)
-    a["status"] = _agent_status(a)
+    a["status"] = _effective_status(a)
     return {"agent": a}
 
 
@@ -513,7 +584,7 @@ def api_agents_status(aid: int, dek: bytes = Depends(_auth)):
     if not a:
         raise HTTPException(status_code=404, detail="agent 唔存在")
     a = dict(a)
-    return {"id": aid, "status": _agent_status(a), "last_seen": a.get("last_seen")}
+    return {"id": aid, "status": _effective_status(a), "last_seen": a.get("last_seen")}
 
 
 # ---------------- 靜態前端 ----------------
