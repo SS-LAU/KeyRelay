@@ -172,6 +172,10 @@ tbody tr:hover{background:var(--panel-2)}
 .tags{display:flex;gap:6px;flex-wrap:wrap}
 .tag{font-size:11px;padding:2px 8px;background:var(--panel-2);color:var(--txt-2);border:1px solid var(--line);border-radius:99px}
 .num-cell{font:12.5px var(--font-mono);font-variant-numeric:tabular-nums}
+.rw{width:60px;padding:3px 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg-2);color:var(--txt);font:12.5px var(--font-mono);font-variant-numeric:tabular-nums}
+.rw:focus{outline:none;border-color:var(--accent)}
+.saved{font-size:11px;color:var(--signal);font-weight:600;opacity:0;transition:opacity .2s}
+.saved.on{opacity:1}
 .num-cell.bad{color:var(--danger)} .num-cell.warn{color:var(--key)}
 .hstat{display:inline-flex;align-items:center;gap:7px;font:11.5px var(--font-mono);white-space:nowrap}
 .hstat svg{width:14px;height:14px;flex:none}
@@ -416,11 +420,11 @@ tr.flash td{animation:flash 1.6s ease}
 
       <!-- ============ VAULT PEEK (read-only) ============ -->
       <div id="view-vault">
-        <div class="shead"><h2>憑證庫</h2><span class="hint">只讀預覽 · 新增／編輯表單不在本輪範圍</span></div>
+        <div class="shead"><h2>憑證庫</h2><span class="hint">優先級 / 權重可即時編輯（影響路由策略揀 key）· 由「需要處理」跳轉</span></div>
         <div class="peek-hint">由「需要處理」跳轉而來 — 高亮行為對應項目：<b id="peek-target">—</b></div>
         <div class="tablewrap">
           <table>
-            <thead><tr><th>名稱</th><th>Provider</th><th>分類 / 標籤</th><th>到期</th><th>擁有者</th><th></th></tr></thead>
+            <thead><tr><th>名稱</th><th>Provider</th><th>分類 / 標籤</th><th>優先級</th><th>權重</th><th>到期</th><th>擁有者</th><th></th></tr></thead>
             <tbody id="vault-body"></tbody>
           </table>
         </div>
@@ -498,7 +502,7 @@ tr.flash td{animation:flash 1.6s ease}
               <option value="fill">Fill（填滿優先：先用最空 key）</option>
               <option value="cost">Cost（成本優先，舊預設）</option>
             </select>
-            <span class="hint">同一 provider/model 下揀邊條 key；priority/weight 持久化喺憑證表（編輯 UI 後續）</span>
+            <span class="hint">同一 provider/model 下揀邊條 key；priority/weight 可喺「憑證庫」即時編輯（持久化喺憑證表）</span>
           </div>
           <button class="add-btn" type="submit">儲存</button>
         </form>
@@ -671,13 +675,24 @@ function DEMO_ST_PRESET(integration){
 /* ---------- 真實取數（接入點） ---------- */
 async function getState(){
   if(USE_DEMO) return DEMO;
-  // 真實接入：並行取健康 / 指標 / 儀表板 / 額度；失敗由 load() 統一 catch
-  const [h, m, d, b] = await Promise.all([
+  // 真實接入：並行取健康 / 指標 / 儀表板 / 額度 / 憑證；失敗由 load() 統一 catch
+  const [h, m, d, b, v] = await Promise.all([
     api('GET','/api/health'),
     api('GET','/api/metrics'),
     api('GET','/api/dashboard'),
-    api('GET','/api/budget')
+    api('GET','/api/budget'),
+    api('GET','/api/vault').catch(()=>({items:[]}))
   ]);
+  // 將憑證庫元數據（category/tags/expiry/owner/priority/weight）merge 入 health.keys，
+  // 令「憑證庫」表格喺 live 模式都有完整資料（兼修歷史 live 顯示 undefined 嘅問題）
+  const vmap = {}; (v.items||[]).forEach(it=>{ vmap[it.id]=it; });
+  h.keys = (h.keys||[]).map(k=>{
+    const it = vmap[k.key_id];
+    if(!it) return k;
+    return {...k, id:it.id, name:it.name, provider:it.provider, category:it.category,
+            tags:it.tags||[], expiry:it.expiry, owner:it.owner_name||it.owner,
+            priority:it.priority, weight:it.weight};
+  });
   return {health:h, metrics:m, dashboard:d, budget:b};
 }
 
@@ -840,17 +855,41 @@ async function renderEvents(){
 /* ---------- 渲染：憑證庫預覽（只讀） ---------- */
 function renderVaultPeek(h){
   const body=$('#vault-body'); body.innerHTML='';
-  h.keys.forEach(k=>{
-    const tr=document.createElement('tr'); tr.dataset.id=k.id;
-    tr.innerHTML=`
-      <td><div class="name"><span class="ava">${k.name[0]}</span>${k.name}</div></td>
-      <td class="num-cell">${k.provider}</td>
-      <td><div class="tags"><span class="tag">${k.category}</span>${k.tags.map(t=>`<span class="tag">${t}</span>`).join('')}</div></td>
-      <td class="num-cell ${k.health==='DISABLED'?'bad':''}">${k.expiry}</td>
-      <td class="num-cell">${k.owner}</td>
-      <td><span class="mini" title="只讀">🔒</span></td>`;
-    body.appendChild(tr);
-  });
+    h.keys.forEach(k=>{
+      const tr=document.createElement('tr'); tr.dataset.id=k.id;
+      tr.innerHTML=`
+        <td><div class="name"><span class="ava">${k.name[0]}</span>${k.name}</div></td>
+        <td class="num-cell">${k.provider}</td>
+        <td><div class="tags"><span class="tag">${k.category}</span>${k.tags.map(t=>`<span class="tag">${t}</span>`).join('')}</div></td>
+        <td class="num-cell"><input class="rw" type="number" min="0" data-id="${k.id}" data-field="priority" value="${k.priority??0}"></td>
+        <td class="num-cell"><input class="rw" type="number" min="1" data-id="${k.id}" data-field="weight" value="${k.weight??1}"></td>
+        <td class="num-cell ${k.health==='DISABLED'?'bad':''}">${k.expiry}</td>
+        <td class="num-cell">${k.owner}</td>
+        <td><span class="saved" data-saved="${k.id}"></span></td>`;
+      body.appendChild(tr);
+    });
+}
+/* ---------- 憑證庫：priority/weight 即時編輯 ---------- */
+async function saveVaultRouting(id, field, value){
+  const num = Number(value);
+  if(!Number.isFinite(num)) return;
+  if(USE_DEMO){
+    const k = DEMO.health.keys.find(x=>x.id===id);
+    if(k) k[field]=num;
+    markSaved(id);
+    return;
+  }
+  try{
+    await api('PATCH','/api/vault/'+id, {[field]:num});
+    markSaved(id);
+  }catch(e){ alert('儲存失敗：'+e); }
+}
+function markSaved(id){
+  const el=document.querySelector('[data-saved="'+id+'"]');
+  if(!el) return;
+  el.textContent='✓ 已存';
+  el.classList.add('on');
+  setTimeout(()=>{ el.textContent=''; el.classList.remove('on'); }, 1500);
 }
 
 /* ---------- 渲染：額度監控 ---------- */
@@ -1303,7 +1342,7 @@ function setView(v){
   $('#view-settings').style.display = v==='settings'?'block':'none';
   $('#view-search').style.display = v==='search'?'block':'none';
   $('#view-title').textContent = v==='vault'?'憑證庫':v==='agents'?'代理管理':v==='search'?'搜尋':v==='users'?'用戶管理':v==='service-tokens'?'服務憑證':v==='settings'?'設定':v==='trends'?'趨勢 / 匯出':'儀表板';
-  $('#view-crumb').textContent = v==='vault'?'只讀預覽 · 跳轉自「需要處理」':v==='agents'?'Phase 1 · 手動新增 + 狀態監控':v==='search'?'跨憑證 / 代理 / 事件':v==='users'?'Phase 2D · 多 user 管理（admin 專用）':v==='service-tokens'?'Phase 2E · M2M 長期憑證（admin 專用）':v==='settings'?'Phase 3 · 本地設定':'營運概覽 · 本地優先';
+  $('#view-crumb').textContent = v==='vault'?'Phase 2 · 路由權重編輯（priority / weight 即時改）':v==='agents'?'Phase 1 · 手動新增 + 狀態監控':v==='search'?'跨憑證 / 代理 / 事件':v==='users'?'Phase 2D · 多 user 管理（admin 專用）':v==='service-tokens'?'Phase 2E · M2M 長期憑證（admin 專用）':v==='settings'?'Phase 3 · 本地設定':'營運概覽 · 本地優先';
   if(v==='agents') loadAgents();
   if(v==='search') loadSearch();
   if(v==='users') loadUsers();
@@ -1320,6 +1359,11 @@ function goVault(targetId){
 }
 document.querySelectorAll('.nav a').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();setView(a.dataset.view);}));
 $('#lock-btn').addEventListener('click',()=>alert('（原型）實際會 call POST /api/lock 清走 DEK 並返回認證頁。'));
+/* 憑證庫 priority/weight 即時編輯：委派到 #vault-body（容器常駐，重渲染唔甩 listener） */
+$('#vault-body').addEventListener('change', e=>{
+  const t=e.target;
+  if(t && t.classList.contains('rw')) saveVaultRouting(Number(t.dataset.id), t.dataset.field, t.value);
+});
 
 /* ---------- 載入 ---------- */
 async function load(){

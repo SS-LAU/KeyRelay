@@ -111,6 +111,8 @@ class Key:
             "name": self.name,
             "provider": self.provider,
             "enabled": self.enabled,
+            "priority": self.priority,
+            "weight": self.weight,
             "health": self.health_state(now).value,
             "in_cooldown": self.in_cooldown(now),
             "cooldown_until": self.cooldown_until,

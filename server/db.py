@@ -635,6 +635,21 @@ def update_cred(dek: bytes, cred_id: int, name: str, category: str, tags: list, 
         )
 
 
+def set_cred_routing(cred_id: int, priority: int = None, weight: int = None):
+    """針對性更新路由欄（priority / weight），唔掂其他欄位（避免 require 全 record 而掟走值）。"""
+    now = dt.datetime.now(dt.timezone.utc).isoformat()
+    with _conn() as c:
+        if priority is not None and weight is not None:
+            c.execute("UPDATE credentials SET priority=?, weight=?, updated_at=? WHERE id=?",
+                      (priority, weight, now, cred_id))
+        elif priority is not None:
+            c.execute("UPDATE credentials SET priority=?, updated_at=? WHERE id=?",
+                      (priority, now, cred_id))
+        elif weight is not None:
+            c.execute("UPDATE credentials SET weight=?, updated_at=? WHERE id=?",
+                      (weight, now, cred_id))
+
+
 def load_active_keys(dek: bytes) -> list:
     """解密載入所有未過期、enabled 嘅 key 明文（只留 memory；micro-contract #3）。"""
     rows = list_creds(dek)

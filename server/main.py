@@ -261,6 +261,8 @@ class CredReq(BaseModel):
     provider: str = "openai"
     models: list = []
     owner_id: Optional[int] = None  # 管理員指定 owner；一般 user 唔填（用自己）
+    priority: int = 0             # failover rank（細 = 首選）
+    weight: int = 1              # weighted WRR（smooth weighted round robin）
 
 
 class AgentReq(BaseModel):
@@ -742,7 +744,8 @@ def api_vault_add(request: Request, req: CredReq, dek: bytes = Depends(_auth)):
     else:
         owner = request.state.uid
     cid = db.add_cred(dek, req.name, req.category, req.tags, req.secret, req.expiry,
-                     req.provider, req.models, owner_id=owner)
+                     req.provider, req.models, owner_id=owner,
+                     priority=req.priority, weight=req.weight)
     engine.refresh_pool(dek)
     return {"id": cid}
 
@@ -770,9 +773,32 @@ def api_vault_update(request: Request, cid: int, req: CredReq, dek: bytes = Depe
             raise HTTPException(status_code=404, detail="搵唔到")
     owner = req.owner_id if (request.state.role == "admin" and req.owner_id is not None) else None
     db.update_cred(dek, cid, req.name, req.category, req.tags, secret, req.expiry,
-                   req.provider, req.models, owner_id=owner)
+                   req.provider, req.models, owner_id=owner,
+                   priority=req.priority, weight=req.weight)
     engine.refresh_pool(dek)
     return {"ok": True}
+
+
+class CredRoutingReq(BaseModel):
+    priority: Optional[int] = None
+    weight: Optional[int] = None
+
+
+@app.patch("/api/vault/{cid}")
+def api_vault_routing_update(request: Request, cid: int, req: CredRoutingReq, dek: bytes = Depends(_auth)):
+    """只改路由相關欄（priority / weight），唔掂 name/secret/models 等其他欄位。
+    專畀 dashboard「憑證庫」嘅即時編輯，避免 require 全 CredReq 而掟走其他值。"""
+    if not _owns(cid, request.state.uid, request.state.role):
+        raise HTTPException(status_code=403, detail="唔係你嘅 key")
+    if req.priority is None and req.weight is None:
+        raise HTTPException(status_code=400, detail="priority / weight 至少要改一項")
+    if req.priority is not None and req.priority < 0:
+        raise HTTPException(status_code=400, detail="priority 唔可以負數")
+    if req.weight is not None and req.weight < 1:
+        raise HTTPException(status_code=400, detail="weight 最少 1")
+    db.set_cred_routing(cid, req.priority, req.weight)
+    engine.refresh_pool(dek)
+    return {"ok": True, "priority": req.priority, "weight": req.weight}
 
 
 @app.delete("/api/vault/{cid}")
