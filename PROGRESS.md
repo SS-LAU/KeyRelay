@@ -32,7 +32,7 @@
 | 項 | 狀態 | 證據 |
 |---|---|---|
 | 路由策略（load balance / 填滿優先） | ✅ | `db.meta_get/set("selection_policy")` 持久化 + `GET/PATCH /api/settings` + Dashboard `#view-settings` 下拉（6 選項）；`engine.set_selection_policy()` 即時套用 + `EFFECTIVE_POLICY` 全局；`router.policy` 真正控制 `select_model_and_key()` |
-| Fallback 模型（virtual→real） | 🟡 | cross-provider fallback ✅；model-level fallback 未確認 |
+| Fallback 模型（virtual→real） | ✅ | virtual→real alias 解析（gpt-4→gpt-4o 同 provider，resolved_from 供 observability）；cross-provider fallback ✅；test_model_alias_fallback ×7 |
 | 趨勢圖 | ✅ | `/api/trends` + `db.get_trends()` 讀 `events` 表按 provider 時間分桶（test_trends_export.py） |
 | 匯出 | ✅ | `/api/export` 支援 events / metrics CSV（test_trends_export.py） |
 | 自動掃描（Phase 2.5） | ✅ | 後台 `_agent_scan_loop()`（config.AGENT_SCAN_INTERVAL 預設 60s）週期探活；`run_agent_scan_once()` 探活→`/v1/models` 發現→寫 `agents.discovered_models`/`status`/`last_seen`；`/api/health` 加 `last_agent_scan`/`agent_scanner_running`；Dashboard 代理表加「發現模型」欄 |
@@ -70,9 +70,10 @@
 ---
 
 ## 3. Git / 測試
-- HEAD = `8dd794f`「feat: per-key priority/weight 編輯 UI（憑證庫即時改 + PATCH endpoint）」
-- **213 tests passed**（`pytest`，受控 env `/Users/sum/.workbuddy/binaries/python/envs/default/bin/python`）
+- HEAD = `45e6d5d`「feat: model-level (virtual→real) fallback — alias 解析同 provider」
+- **220 tests passed**（`pytest`，受控 env `/Users/sum/.workbuddy/binaries/python/envs/default/bin/python`）
 - 最近 commits（節選）：
+  - `45e6d5d` feat: model-level (virtual→real) fallback — alias 解析同 provider
   - `8dd794f` feat: per-key priority/weight 編輯 UI（憑證庫即時改 + PATCH endpoint）
   - `3758f15` feat: 路由策略全套+持久化+UI / 自動掃描擴展（Phase 2.5）
   - `a49ddc8` feat: 30s 排程健康檢查（Phase 2）
@@ -86,14 +87,14 @@
   - `5ea3053` Initial commit
 
 ### 工作樹狀態
-- ✅ 乾淨（本輪）：per-key priority/weight 編輯 UI（vault 表即時改 + `PATCH /api/vault/{cid}` + `db.set_cred_routing` + `CredReq` 補 pass + `to_health_dict` 補 priority/weight + getState live merge）+ 新 test（cred_routing ×7）已 commit + push；共 213 tests。
+- ✅ 乾淨（本輪）：per-key priority/weight 編輯 UI（vault 表即時改 + `PATCH /api/vault/{cid}` + `db.set_cred_routing` + `CredReq` 補 pass + `to_health_dict` 補 priority/weight + getState live merge）已 commit + push；**續輪** model-level (virtual→real) fallback（alias 解析 + `resolved_from` + `test_model_alias_fallback ×7`）已 commit；共 220 tests。
 - ⚠️ `.omo/` 已加 `.gitignore`；`.codegraph` symlink 指向 `.omo/`，經 `.git/info/exclude` 忽略，同樣唔入庫。
 
 ---
 
 ## 4. 已知 gap / 阻礙
 1. **server 跨 turn 被環境 kill** → live 驗收要同 turn 做 / 開頭先重起（唔影響 code，影響 demo）。
-2. **model-level fallback** 未確認（cross-provider fallback ✅）。
+2. ~~**model-level fallback** 未確認（cross-provider fallback ✅）~~ → ✅ 已落地（virtual→real alias 解析，commit `45e6d5d`；跨 provider fallback 早已 ✅）。
 
 ---
 
@@ -104,4 +105,4 @@
 - 下一步建議：
   1. 路由策略 UI 設定 / 「填滿優先」 / 自動掃描擴展（Phase 2.5）→ ✅ 本輪完成（commit 見 §3）。
   2. Phase 3 比價 / 擷取擴展 → 用戶確認本輪唔做（AskUserQuestion q-1 答「本輪唔做」）。
-  3. 後續可選：model-level fallback 確認。
+  3. model-level fallback 確認 ✅（virtual→real alias 解析已落地，commit `45e6d5d`，見 §2 / §4）。
