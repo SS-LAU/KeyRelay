@@ -83,6 +83,10 @@ class Key:
     # ---- 排程探活（Phase 2：30s scheduler 寫，唔係 traffic）----
     last_probe_at: float = 0.0                   # epoch 秒，上次探活時間
     last_probe_ok: Optional[bool] = None         # None=未探過 / True=reachable / False=dead
+    # ---- Phase 2.5-ext：endpoint discovery + pricing ----
+    endpoint_base_url: str = ""
+    endpoint_kind: str = ""                      # openai / anthropic / google / custom（discover 結果）
+    provider_label: str = ""                     # UI friendly name (e.g. "NVIDIA NIM")
 
     # ---------------- derived health（唔 stored，避免 cooldown 過期後 stale）----------------
     def in_cooldown(self, now: float | None = None) -> bool:
@@ -122,6 +126,10 @@ class Key:
             "last_error": self.last_error,
             "last_probe_at": self.last_probe_at,
             "last_probe_ok": self.last_probe_ok,
+            # Phase 2.5-ext：endpoint discovery（畀 dashboard UI 用）
+            "endpoint_base_url": self.endpoint_base_url,
+            "endpoint_kind": self.endpoint_kind,
+            "provider_label": self.provider_label,
         }
 
 
@@ -163,6 +171,10 @@ class KeyPool:
                 # health 係 derived（見 Key.health_state），唔 stored
                 failure_count=k.get("failure_count", 0),
                 success_count=k.get("success_count", 0),
+                # Phase 2.5-ext：endpoint discovery fields
+                endpoint_base_url=k.get("endpoint_base_url", ""),
+                endpoint_kind=k.get("endpoint_kind", ""),
+                provider_label=k.get("provider_label", ""),
             )
             for k in keys
         ]

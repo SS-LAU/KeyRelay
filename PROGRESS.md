@@ -1,8 +1,8 @@
 # KeyRelay 整體開發進度（PROGRESS）
 
 > 最後更新：2026-08-17 ｜ 基準：PRD-API-Dashboard.md（workspace 根目錄）｜ 證據來自實際 code / git，非 summary
-> HEAD：`33acab9`（fix origin-guard 豁免預認證 bootstrap 端點，根治 preview proxy 無法登入 → export 403）｜ Tests：**223 passed**
-> 當前位置：**Phase 1a / 1b 全完成；Phase 2E（M2M Service Token + Webhook）全完成；Phase 2 全完成（含路由策略 UI / 填滿優先 / 自動掃描擴展 Phase 2.5 / per-key priority·weight 編輯 UI / model-level virtual→real alias fallback）；Phase 3 未開**
+> HEAD：`TBD`（feat endpoint discovery + per-cred pricing）｜ Tests：**230 passed**（原 223 + 7 新 discovery test）
+> 當前位置：**Phase 1a / 1b / 2 / 2E / 2.5 全完成（含 endpoint discovery + per-cred pricing override + NIM pricing）；Phase 3 未開**
 
 圖例：✅ 完成 ｜ 🟡 部分（有基礎未完整）｜ ❌ 未做 ｜ 📋 只係計劃（design doc，未寫 code）
 

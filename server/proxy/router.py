@@ -44,6 +44,11 @@ MODEL_CAPABILITIES = {
     "gemini-1.5-flash": {"type": "chat", "input_cost": 0.000075, "output_cost": 0.0003, "context": 1000000, "providers": ["google"]},
     # Custom (用家自行配置 pricing)
     "auto": {"type": "chat", "input_cost": 0.0, "output_cost": 0.0, "context": 0, "providers": []},
+    # NVIDIA NIM（Phase 2.5-ext：endpoint discovery + pricing；USD/1K tokens，0.18/M = 0.00018/1K）
+    "meta/llama-3.1-8b-instruct":         {"type": "chat", "input_cost": 0.00018, "output_cost": 0.00018, "context": 128000, "providers": ["openai", "custom"]},
+    "meta/llama-3.1-70b-instruct":        {"type": "chat", "input_cost": 0.00088, "output_cost": 0.00088, "context": 128000, "providers": ["openai", "custom"]},
+    "meta/llama-3.3-70b-instruct":        {"type": "chat", "input_cost": 0.00088, "output_cost": 0.00088, "context": 128000, "providers": ["openai", "custom"]},
+    "nvidia/llama-3.1-nemotron-70b-instruct": {"type": "chat", "input_cost": 0.00088, "output_cost": 0.00088, "context": 128000, "providers": ["openai", "custom"]},
 }
 
 
@@ -315,6 +320,41 @@ def pricing_for(model: str) -> tuple[float, float]:
     if not cap:
         return (0.0, 0.0)
     return (float(cap.get("input_cost", 0.0)), float(cap.get("output_cost", 0.0)))
+
+
+# Per-credential pricing override（discover 後 user 喺 UI 改 or 由 discovered pricing 填）。
+# engine._cost_for_cred() 查表會先用 per-cred override，miss → fallback pricing_for()。
+# shape：{cred_id_or_name: {model_id: {"input": 0.005, "output": 0.015}}}
+_CRED_PRICING: dict[str, dict[str, dict[str, float]]] = {}
+
+
+def set_cred_pricing(key: str, pricing: dict) -> None:
+    """設定單條 credential 嘅 pricing override。key 建議用 cred_id string。
+    pricing shape：{model_id: {"input": float, "output": float}}
+    設空 dict = 清返 override。
+    """
+    if not pricing:
+        _CRED_PRICING.pop(key, None)
+    else:
+        _CRED_PRICING[key] = pricing
+
+
+def clear_all_cred_pricing() -> None:
+    _CRED_PRICING.clear()
+
+
+def pricing_for_cred(cred_key: str, model: str) -> tuple[float, float]:
+    """per-cred override first, fallback pricing_for()。"""
+    p = _CRED_PRICING.get(cred_key, {})
+    o = p.get(model)
+    if isinstance(o, dict):
+        return (float(o.get("input", 0.0)), float(o.get("output", 0.0)))
+    return pricing_for(model)
+
+
+def estimate_cost_cred(cred_key: str, model: str, prompt_tokens: int, completion_tokens: int) -> float:
+    i, o = pricing_for_cred(cred_key, model)
+    return (prompt_tokens / 1000.0) * i + (completion_tokens / 1000.0) * o
 
 
 def estimate_cost(model: str, prompt_tokens: int, completion_tokens: int) -> float:

@@ -806,6 +806,7 @@ function renderHealth(h,m){
     tr.innerHTML=`
       <td><div class="name"><span class="ava">${k.name[0]}</span>${k.name}</div></td>
       <td><span class="num-cell">${k.provider}</span></td>
+        <td class="num-cell">${k.provider_label||k.endpoint_kind||"—"}</td>
       <td><div class="tags"><span class="tag">${k.category}</span>${k.tags.map(t=>`<span class="tag">${t}</span>`).join('')}</div></td>
       <td><span class="hstat">${healthGlyph(k.health)}${HEALTH_LABEL[k.health]}</span></td>
       <td class="num-cell">${fmt(succ)}</td>
@@ -866,11 +867,23 @@ function renderVaultPeek(h){
         <td class="num-cell"><input class="rw" type="number" min="1" data-id="${k.id}" data-field="weight" value="${k.weight??1}"></td>
         <td class="num-cell ${k.health==='DISABLED'?'bad':''}">${k.expiry}</td>
         <td class="num-cell">${k.owner}</td>
-        <td><span class="saved" data-saved="${k.id}"></span></td>`;
+        <td><span class="saved" data-saved="${k.id}"></span></td>
+        <td><button class="mini-btn" type="button" onclick="discoverVaultCred(${k.id})" title="重新偵測 endpoint">↻</button</td>`;
       body.appendChild(tr);
     });
 }
 /* ---------- 憑證庫：priority/weight 即時編輯 ---------- */
+async function discoverVaultCred(id){
+  try{
+    const r=await api('POST','/api/vault/'+id+'/discover');
+    if(r && r.ok){
+      alert('✓ ' + (r.provider_label||r.kind) + ' · ' + (r.models||[]).length + ' models · ' + r.latency_ms + 'ms');
+      load();
+    }else{
+      alert('✗ 偵測失敗：' + (r && r.error || '未知'));
+    }
+  }catch(e){ alert('✗ ' + String(e)); }
+}
 async function saveVaultRouting(id, field, value){
   const num = Number(value);
   if(!Number.isFinite(num)) return;

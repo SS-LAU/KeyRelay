@@ -52,6 +52,20 @@ def init_db():
         # Phase 2：路由策略用（failover priority / weighted weight），持久化避免 unlock 重置
         _add_col(c, "credentials", "priority", "INTEGER NOT NULL DEFAULT 0")
         _add_col(c, "credentials", "weight", "INTEGER NOT NULL DEFAULT 1")
+        # Phase 2.5-ext：endpoint discovery + per-cred pricing override
+        #   endpoint_base_url：覆蓋預設上游 URL（custom 走呢條；openai/anthropic 留空 = 用 config 預設）
+        #   endpoint_kind    ：discover 結果（openai / anthropic / google / custom），空 = 未驗證
+        #   provider_label   ：UI friendly name（e.g. "NVIDIA NIM"、"OpenAI"）
+        #   discovered_models：discover 返嘅 model id list（JSON），唔等於 user-selected models
+        #   discovered_at    ：上次成功 discover 嘅 ISO timestamp
+        #   pricing_json     ：per-cred pricing override {"model_id":{"input":0.005,"output":0.015}}；
+        #                     engine 計 cost 時 merge 落 MODEL_CAPABILITIES（miss fallback）
+        _add_col(c, "credentials", "endpoint_base_url", "TEXT NOT NULL DEFAULT ''")
+        _add_col(c, "credentials", "endpoint_kind", "TEXT NOT NULL DEFAULT ''")
+        _add_col(c, "credentials", "provider_label", "TEXT NOT NULL DEFAULT ''")
+        _add_col(c, "credentials", "discovered_models", "TEXT NOT NULL DEFAULT '[]'")
+        _add_col(c, "credentials", "discovered_at", "TEXT NOT NULL DEFAULT ''")
+        _add_col(c, "credentials", "pricing_json", "TEXT NOT NULL DEFAULT '{}'")
         # Phase 2D-1：多 user
         c.execute(
             """CREATE TABLE IF NOT EXISTS users (
@@ -564,16 +578,16 @@ def _mask(secret: str) -> str:
 
 def add_cred(dek: bytes, name: str, category: str, tags: list, secret: str, expiry: str,
              provider: str = "openai", models: list = None, owner_id: int = None,
-             priority: int = 0, weight: int = 1) -> int:
+             priority: int = 0, weight: int = 1, endpoint_base_url: str = "") -> int:
     enc = crypto.aead_encrypt(secret.encode("utf-8"), dek)
     now = dt.datetime.now(dt.timezone.utc).isoformat()
     with _conn() as c:
         cur = c.execute(
-            """INSERT INTO credentials(name, category, tags, key_hint, enc_secret, secret_nonce, expiry, provider, models, owner_id, priority, weight, created_at, updated_at)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            """INSERT INTO credentials(name, category, tags, key_hint, enc_secret, secret_nonce, expiry, provider, models, owner_id, priority, weight, endpoint_base_url, created_at, updated_at)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (name, category, json.dumps(tags, ensure_ascii=False), _mask(secret),
              enc["ct"], enc["nonce"], expiry or "", provider, json.dumps(models or [], ensure_ascii=False),
-             owner_id, priority, weight, now, now),
+             owner_id, priority, weight, endpoint_base_url or "", now, now),
         )
         return cur.lastrowid
 
@@ -615,9 +629,69 @@ def get_secret(dek: bytes, cred_id: int) -> str:
     return crypto.aead_decrypt({"nonce": row["secret_nonce"], "ct": row["enc_secret"]}, dek).decode("utf-8")
 
 
+def get_cred(cred_id: int) -> dict | None:
+    """攞單條 credential 嘅全 row（唔解密 secret），用於 discovery / endpoint 設定。"""
+    with _conn() as c:
+        row = c.execute("SELECT * FROM credentials WHERE id=?", (cred_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def discover_cred(dek: bytes, cred_id: int) -> dict:
+    """對一條 credential 行 endpoint discovery：decrypt secret → probe base URL → 寫返 DB。
+    Returns: discover_endpoint() 嘅結果 dict（{ok, kind, models, latency_ms, provider_label, error?}）。
+    寫入欄位：endpoint_kind, provider_label, discovered_models(JSON), discovered_at(ISO)。
+    discovery 失敗都會更新 discovered_at（前端可顯示「上次嘗試」）。
+    """
+    import datetime as _dt
+    from .proxy import discovery as _disc
+
+    cred = get_cred(cred_id)
+    if not cred:
+        return {"ok": False, "error": "credential 唔存在"}
+    try:
+        secret = get_secret(dek, cred_id)
+    except LookupError:
+        return {"ok": False, "error": "secret 解密失敗（vault 未解鎖或 credential 損壞）"}
+    except Exception as e:
+        return {"ok": False, "error": f"secret 解密失敗: {type(e).__name__}"}
+    # base_url：override > config 預設
+    base = (cred.get("endpoint_base_url") or "").strip()
+    if not base:
+        prov = (cred.get("provider") or "openai").lower()
+        if prov == "anthropic":
+            base = config.ANTHROPIC_BASE_URL.rstrip("/")
+        else:
+            base = config.OPENAI_BASE_URL.rstrip("/")
+    # 行 discovery
+    result = _disc.discover_endpoint(base, secret, provider_hint=cred.get("provider", ""))
+    now = _dt.datetime.now(_dt.timezone.utc).isoformat()
+    # 寫返 DB
+    try:
+        with _conn() as c:
+            if result.get("ok"):
+                c.execute(
+                    """UPDATE credentials SET
+                       endpoint_kind=?, provider_label=?, discovered_models=?, discovered_at=?, updated_at=?
+                       WHERE id=?""",
+                    (result.get("kind") or "", result.get("provider_label") or "",
+                     json.dumps(result.get("models") or []),
+                     now, now, cred_id),
+                )
+            else:
+                # 失敗都記低 discovered_at（前端顯示「上次嘗試失敗」）
+                c.execute(
+                    "UPDATE credentials SET discovered_at=?, updated_at=? WHERE id=?",
+                    (now, now, cred_id),
+                )
+    except Exception:
+        pass  # discovery 唔可以因為 persist 失敗而炸 caller
+    result["discovered_at"] = now
+    return result
+
+
 def update_cred(dek: bytes, cred_id: int, name: str, category: str, tags: list, secret: str, expiry: str,
                 provider: str = "openai", models: list = None, owner_id: int = None,
-                priority: int = 0, weight: int = 1):
+                priority: int = 0, weight: int = 1, endpoint_base_url: str = ""):
     enc = crypto.aead_encrypt(secret.encode("utf-8"), dek)
     now = dt.datetime.now(dt.timezone.utc).isoformat()
     if owner_id is None:
@@ -625,13 +699,18 @@ def update_cred(dek: bytes, cred_id: int, name: str, category: str, tags: list, 
         with _conn() as c:
             cur = c.execute("SELECT owner_id FROM credentials WHERE id=?", (cred_id,)).fetchone()
             owner_id = cur["owner_id"] if cur else None
+    # endpoint_base_url 若 caller 傳空字串 = 保留 DB 內嘅值（避免 API 端空字串被當成「清空」）
+    if endpoint_base_url == "":
+        with _conn() as c:
+            row = c.execute("SELECT endpoint_base_url FROM credentials WHERE id=?", (cred_id,)).fetchone()
+            endpoint_base_url = row["endpoint_base_url"] if row else ""
     with _conn() as c:
         c.execute(
-            """UPDATE credentials SET name=?, category=?, tags=?, key_hint=?, enc_secret=?, secret_nonce=?, expiry=?, provider=?, models=?, owner_id=?, priority=?, weight=?, updated_at=?
+            """UPDATE credentials SET name=?, category=?, tags=?, key_hint=?, enc_secret=?, secret_nonce=?, expiry=?, provider=?, models=?, owner_id=?, priority=?, weight=?, endpoint_base_url=?, updated_at=?
                WHERE id=?""",
             (name, category, json.dumps(tags, ensure_ascii=False), _mask(secret),
              enc["ct"], enc["nonce"], expiry or "", provider, json.dumps(models or [], ensure_ascii=False),
-             owner_id, priority, weight, now, cred_id),
+             owner_id, priority, weight, endpoint_base_url or "", now, cred_id),
         )
 
 
@@ -671,6 +750,10 @@ def load_active_keys(dek: bytes) -> list:
             "models": r.get("models") or [],
             "priority": r.get("priority", 0),
             "weight": r.get("weight", 1),
+            # Phase 2.5-ext：endpoint discovery fields
+            "endpoint_base_url": r.get("endpoint_base_url") or "",
+            "endpoint_kind": r.get("endpoint_kind") or "",
+            "provider_label": r.get("provider_label") or "",
         })
     return keys
 

@@ -16,7 +16,7 @@ import datetime as dt
 from typing import Optional
 
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Request, HTTPException, Depends, Query
+from fastapi import FastAPI, Request, HTTPException, Depends, Query, BackgroundTasks
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
@@ -169,7 +169,8 @@ def _valid_human_jwt(token: str) -> bool:
 # 連帶 export 等真·端點都冇 token 可用。安全上無虞——login/setup/recovery
 # 都要密碼 / recovery key，跨站攻擊者冇呢啲憑證，DNS rebinding 對佢哋無用；
 # 真正嘅資料端點仍然要 valid JWT，防線冇拆。
-_PREAUTH_PATHS = {"/api/login", "/api/setup", "/api/status", "/api/recovery/reset"}
+_PREAUTH_PATHS = {"/api/login", "/api/setup", "/api/status", "/api/recovery/reset",
+                  "/api/providers/pricing-catalog"}  # pricing-catalog 純 metadata，公開可讀
 
 
 @app.middleware("http")
@@ -301,6 +302,7 @@ class CredReq(BaseModel):
     owner_id: Optional[int] = None  # 管理員指定 owner；一般 user 唔填（用自己）
     priority: int = 0             # failover rank（細 = 首選）
     weight: int = 1              # weighted WRR（smooth weighted round robin）
+    endpoint_base_url: str = ""   # 上游 URL override（custom 必填；其他可空 → 用 config 預設）
 
 
 class AgentReq(BaseModel):
@@ -775,7 +777,8 @@ def api_vault_list(request: Request, q: str = "", dek: bytes = Depends(_auth)):
 
 
 @app.post("/api/vault")
-def api_vault_add(request: Request, req: CredReq, dek: bytes = Depends(_auth)):
+def api_vault_add(request: Request, req: CredReq, dek: bytes = Depends(_auth),
+                  background: BackgroundTasks = None):
     # owner：admin 可指定 owner_id，否則歸自己
     if request.state.role == "admin" and req.owner_id is not None:
         owner = req.owner_id
@@ -783,9 +786,47 @@ def api_vault_add(request: Request, req: CredReq, dek: bytes = Depends(_auth)):
         owner = request.state.uid
     cid = db.add_cred(dek, req.name, req.category, req.tags, req.secret, req.expiry,
                      req.provider, req.models, owner_id=owner,
-                     priority=req.priority, weight=req.weight)
+                     priority=req.priority, weight=req.weight,
+                     endpoint_base_url=req.endpoint_base_url)
     engine.refresh_pool(dek)
+    # 背景自動 discover（唔卡 API；失敗照寫 discovered_at）
+    background.add_task(_safe_discover, dek, cid)
     return {"id": cid}
+
+
+def _safe_discover(dek: bytes, cid: int) -> None:
+    """BackgroundTasks 包裝：db.discover_cred 唔 raise，但萬一都包到唔炸 caller。"""
+    try:
+        db.discover_cred(dek, cid)
+    except Exception:
+        pass
+
+
+@app.post("/api/vault/{cid}/discover")
+def api_vault_discover(request: Request, cid: int, dek: bytes = Depends(_auth)):
+    """人手 trigger endpoint discovery：decrypt secret → probe upstream → 寫返 DB。
+    Returns：discover result dict {ok, kind, models, latency_ms, provider_label, error?, discovered_at}。
+    """
+    if not _owns(cid, request.state.uid, request.state.role):
+        raise HTTPException(status_code=403, detail="唔係你嘅 key")
+    return db.discover_cred(dek, cid)
+
+
+@app.get("/api/providers/pricing-catalog")
+def api_pricing_catalog():
+    """返 router.MODEL_CAPABILITIES 嘅 snapshot（UI 用嚟填 pricing override / 顯示參考定價）。
+    公開 endpoint（無敏感資料），但一樣要過 origin_guard。
+    """
+    from .proxy import router as _router
+    out = []
+    for model, cap in sorted(_router.MODEL_CAPABILITIES.items()):
+        out.append({
+            "model": model,
+            "input_per_1k": float(cap.get("input_cost", 0.0)),
+            "output_per_1k": float(cap.get("output_cost", 0.0)),
+            "providers": list(cap.get("providers", [])),
+        })
+    return {"models": out}
 
 
 @app.get("/api/vault/{cid}/secret")
@@ -799,7 +840,8 @@ def api_vault_secret(request: Request, cid: int, dek: bytes = Depends(_auth)):
 
 
 @app.put("/api/vault/{cid}")
-def api_vault_update(request: Request, cid: int, req: CredReq, dek: bytes = Depends(_auth)):
+def api_vault_update(request: Request, cid: int, req: CredReq, dek: bytes = Depends(_auth),
+                     background: BackgroundTasks = None):
     if not _owns(cid, request.state.uid, request.state.role):
         raise HTTPException(status_code=403, detail="唔係你嘅 key")
     secret = req.secret
@@ -812,8 +854,12 @@ def api_vault_update(request: Request, cid: int, req: CredReq, dek: bytes = Depe
     owner = req.owner_id if (request.state.role == "admin" and req.owner_id is not None) else None
     db.update_cred(dek, cid, req.name, req.category, req.tags, secret, req.expiry,
                    req.provider, req.models, owner_id=owner,
-                   priority=req.priority, weight=req.weight)
+                   priority=req.priority, weight=req.weight,
+                   endpoint_base_url=req.endpoint_base_url)
     engine.refresh_pool(dek)
+    # endpoint_base_url / provider / secret 有改 → 重新 discover
+    if background is not None:
+        background.add_task(_safe_discover, dek, cid)
     return {"ok": True}
 
 

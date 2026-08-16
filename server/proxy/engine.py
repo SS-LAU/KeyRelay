@@ -152,6 +152,17 @@ def _cost_for(model: str, usage: dict | None) -> float:
     return _router.estimate_cost(model, pt, ct)
 
 
+def _cost_for_cred(cred_key: str, model: str, usage: dict | None) -> float:
+    """per-cred pricing-aware cost。cred_key 慣例用 str(cred_id)。
+    唔打 _router._CRED_PRICING 入面嘅 cred（少數 default）→ fallback 返 _cost_for()。
+    """
+    if not usage:
+        return 0.0
+    pt = usage.get("prompt_tokens") or 0
+    ct = usage.get("completion_tokens") or 0
+    return _router.estimate_cost_cred(cred_key, model, pt, ct)
+
+
 def _usage_from_sse(raw_text: str, provider: str) -> dict | None:
     """從 streaming SSE 文本抽最終 usage（OpenAI / Anthropic / Google 三種格式）。
 
