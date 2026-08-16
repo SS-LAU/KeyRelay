@@ -321,6 +321,7 @@ tr.flash td{animation:flash 1.6s ease}
       <div class="user-identity">
         <div class="user-avatar" id="sidebar-avatar">A</div>
         <div class="user-info"><span class="un" id="sidebar-username">admin</span><span class="rl-badge" id="sidebar-role">ADMIN</span></div>
+        <div style="padding:0 14px 10px;font-size:10px;color:var(--txt-3);letter-spacing:.5px" id="app-version"></div>
       </div>
     </aside>
 
@@ -519,6 +520,7 @@ tr.flash td{animation:flash 1.6s ease}
    - 現為演示：USE_DEMO=true 提供模擬數據，banner 已誠實標註。
    ========================================================================= */
 const USE_DEMO = true;
+const APP_VERSION = '1.4.0';  /* UI 版本控制：每次重大 UI 更新遞增，顯示於 footer */
 /* Auth state */
 let SESSION_TOKEN = null;      // JWT session token (in-memory)
 let CURRENT_USER = null;       // {id, username, role}
@@ -551,6 +553,7 @@ function updateUserIdentity(){
     rl.textContent = 'GUEST';
     av.textContent = '?';
   }
+  $('#app-version').textContent = 'v' + APP_VERSION + (USE_DEMO ? ' · DEMO' : '');
 }
 
 /* ---------- 健康狀態 → 授權 SVG glyph（唔用 emoji） ---------- */
@@ -1184,7 +1187,7 @@ $('#lock-btn').addEventListener('click',()=>alert('（原型）實際會 call PO
 async function load(){
   /* demo mode: skip auth, render simulated data (原型預覽不攔截) */
   if(USE_DEMO){
-    const btn=$('#refresh-btn'); btn.classList.add('spin');
+    const btn=$('#refresh-btn'); if(btn) btn.classList.add('spin');
     $('#gw-keys').textContent='·'; $('#m-sr').classList.add('sk');
     try{
       const {health:h, metrics:m, dashboard:d, budget:b} = await getState();
@@ -1214,7 +1217,7 @@ async function load(){
     return;
   }
 
-  const btn=$('#refresh-btn'); btn.classList.add('spin');
+  const btn=$('#refresh-btn'); if(btn) btn.classList.add('spin');
   // skeleton
   $('#gw-keys').textContent='·'; $('#m-sr').classList.add('sk');
   try{
