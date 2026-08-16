@@ -1,7 +1,7 @@
 # KeyRelay 整體開發進度（PROGRESS）
 
 > 最後更新：2026-08-17 ｜ 基準：PRD-API-Dashboard.md（workspace 根目錄）｜ 證據來自實際 code / git，非 summary
-> HEAD：`2d12bc7`（fix origin-guard 豁免人類 JWT，根治 live 匯出 403）｜ Tests：**222 passed**
+> HEAD：`33acab9`（fix origin-guard 豁免預認證 bootstrap 端點，根治 preview proxy 無法登入 → export 403）｜ Tests：**223 passed**
 > 當前位置：**Phase 1a / 1b 全完成；Phase 2E（M2M Service Token + Webhook）全完成；Phase 2 全完成（含路由策略 UI / 填滿優先 / 自動掃描擴展 Phase 2.5 / per-key priority·weight 編輯 UI / model-level virtual→real alias fallback）；Phase 3 未開**
 
 圖例：✅ 完成 ｜ 🟡 部分（有基礎未完整）｜ ❌ 未做 ｜ 📋 只係計劃（design doc，未寫 code）
@@ -97,7 +97,7 @@
 ## 4. 已知 gap / 阻礙
 1. **server 跨 turn 被環境 kill** → live 驗收要同 turn 做 / 開頭先重起（唔影響 code，影響 demo）。
 2. ~~**model-level fallback** 未確認（cross-provider fallback ✅）~~ → ✅ 已落地（virtual→real alias 解析，commit `45e6d5d`；跨 provider fallback 早已 ✅）。
-3. ~~**live 匯出 metrics CSV 403（origin 唔啱）**~~ → ✅ 已根治（commit `2d12bc7`）。根因：`origin_guard` 只豁免 service token，唔豁免人類 JWT；真人經 localhost / preview proxy 存取時瀏覽器 Origin ≠ EXPECTED_ORIGIN → 一律 403。修法：origin 唔夾時額外豁免「簽名+過期+revoke 有效嘅人類 JWT」（auth 係 header-based，跨站冇法自動附 token，安全）。前端 `downloadExport()` 手動 `Origin` header 係 dead code（瀏覽器禁止手動設 Origin），真正靠 server 豁免。
+3. ~~**live 匯出 metrics CSV 403（origin 唔啱）**~~ → ✅ 已根治（commit `2d12bc7` + `33acab9`）。**真正根因（二次修補）**：`USE_DEMO=true` 令 dashboard 永久行 DEMO 假數據、唔使 login；而 `origin_guard` 連 `/api/login` `/api/status` 都硬檢 foreign origin → preview proxy 開 dashboard 根本登入唔到，`SESSION_TOKEN` 永遠 null，export 個 request 冇 JWT → 403。上次 `2d12bc7` 只豁免「已有 valid JWT」，但 you can't get a JWT if login 都過唔到。`33acab9` 改為對預認證 bootstrap（`/api/login` `/api/setup` `/api/status` `/api/recovery/reset`）跳過 origin 檢查（安全：呢啲端點要密碼/recovery key，DNS rebinding 對跨站攻擊者無用；資料端點仍要 valid JWT）。前端同步 `USE_DEMO=false`（live 模式）+ `downloadExport` 加「請先登入再匯出」守衛。
 
 ---
 
