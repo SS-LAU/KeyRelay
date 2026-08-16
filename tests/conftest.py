@@ -32,6 +32,8 @@ def clean_state():
         c.execute("DELETE FROM revoked_jti")
         c.execute("DELETE FROM events")
         c.execute("DELETE FROM service_tokens")
+        c.execute("DELETE FROM webhook_subscribers")
+        c.execute("DELETE FROM webhook_events")
     # Phase 2E：連 in-memory service token map 一齊清，避免跨 test 殘留憑證
     db.reload_service_tokens()
     # 清 jwt in-memory 黑名單（避免跨 test 殘留）

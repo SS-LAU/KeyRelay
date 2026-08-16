@@ -7,6 +7,9 @@
 """
 import time
 import secrets
+import json
+import hmac
+import hashlib
 import httpx
 import datetime as dt
 from typing import Optional
@@ -350,6 +353,26 @@ class ServiceTokenPatchReq(BaseModel):
     expiry: Optional[str] = None
 
 
+# ---------------- Webhook（Phase 2E：webhook:send / webhook:receive）----------------
+class WebhookSubscriberReq(BaseModel):
+    name: Optional[str] = None
+    url: Optional[str] = None
+    events: Optional[list] = None
+    secret: str = ""
+    active: Optional[bool] = None
+
+
+class WebhookSendReq(BaseModel):
+    subscriber_id: int
+    event: str = "message"
+    payload: Optional[dict] = None
+
+
+class WebhookReceiveReq(BaseModel):
+    event: str = "message"
+    payload: Optional[dict] = None
+
+
 @app.get("/api/service-tokens/scopes")
 def api_service_token_scopes(_admin=Depends(_require_admin)):
     """可授權 scope 白名單 + 每個 integration 嘅預設最小權限（畀 UI 用）。
@@ -410,6 +433,105 @@ def api_service_token_delete(sid: int, _admin=Depends(_require_admin)):
     if not db.delete_service_token(sid):
         raise HTTPException(status_code=404, detail="service token 唔存在")
     return {"ok": True}
+
+
+# ---------------- Webhook（Phase 2E）----------------
+def _deliver_webhook(sub: dict, event: str, payload) -> dict:
+    """向已註冊 subscriber 派送（httpx trust_env=False 避 proxy trap）。
+    回傳 {ok, status, detail}。SSRF 安全：subscriber.url 建立時已驗證 http/https，
+    而家 send 只去已註冊 subscriber，token 唔可以指定 arbitrary URL。
+    附 HMAC-SHA256 簽章（X-KeyRelay-Signature）畀接收端驗證來源。"""
+    url = sub["url"]
+    body = json.dumps({"event": event, "payload": payload, "subscriber": sub["name"]}, ensure_ascii=False)
+    ts = dt.datetime.now(dt.timezone.utc).isoformat()
+    detail = ""
+    status = None
+    try:
+        sig = hmac.new(sub["secret"].encode(), body.encode(), hashlib.sha256).hexdigest()
+        with httpx.Client(trust_env=False, timeout=5.0, follow_redirects=False) as cli:
+            r = cli.post(url, content=body.encode("utf-8"),
+                         headers={"Content-Type": "application/json",
+                                   "X-KeyRelay-Event": event,
+                                   "X-KeyRelay-Signature": "sha256=" + sig})
+        status = r.status_code
+        ok = 200 <= status < 300
+        if not ok:
+            detail = f"upstream 返 {status}"
+    except httpx.HTTPError as e:
+        ok = False
+        detail = f"派送失敗: {type(e).__name__}"
+    except Exception as e:
+        ok = False
+        detail = str(e)[:200]
+    db.record_webhook_delivery(sub["id"], ok, status)
+    db.log_webhook_event("outbound", sub["name"], event, payload,
+                         "delivered" if ok else "failed", detail, ts if ok else "")
+    return {"ok": ok, "status": status, "detail": detail}
+
+
+@app.get("/api/webhooks")
+def api_webhooks_list(_admin=Depends(_require_admin)):
+    return {"webhooks": db.list_webhook_subscribers()}
+
+
+@app.post("/api/webhooks")
+def api_webhooks_create(req: WebhookSubscriberReq, _admin=Depends(_require_admin)):
+    """註冊 webhook subscriber。secret 留空自動生成（只顯一次）。"""
+    try:
+        wid = db.create_webhook_subscriber(req.name, req.url, req.events, req.secret)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    row = db.get_webhook_subscriber(wid)
+    return {"id": wid, "secret": row["secret"],
+            "warning": "secret 只顯示一次，接收端要用佢驗證 X-KeyRelay-Signature", **row}
+
+
+@app.get("/api/webhooks/{wid}")
+def api_webhooks_get(wid: int, _admin=Depends(_require_admin)):
+    row = db.get_webhook_subscriber(wid)
+    if not row:
+        raise HTTPException(status_code=404, detail="webhook subscriber 唔存在")
+    return row
+
+
+@app.patch("/api/webhooks/{wid}")
+def api_webhooks_patch(wid: int, req: WebhookSubscriberReq, _admin=Depends(_require_admin)):
+    try:
+        row = db.update_webhook_subscriber(wid, name=req.name, url=req.url,
+                                           events=req.events, active=req.active)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if not row:
+        raise HTTPException(status_code=404, detail="webhook subscriber 唔存在")
+    return row
+
+
+@app.delete("/api/webhooks/{wid}")
+def api_webhooks_delete(wid: int, _admin=Depends(_require_admin)):
+    if not db.delete_webhook_subscriber(wid):
+        raise HTTPException(status_code=404, detail="webhook subscriber 唔存在")
+    return {"ok": True}
+
+
+@app.post("/api/webhook/send")
+def api_webhook_send(req: WebhookSendReq, _ctx=Depends(_require_scope("webhook:send"))):
+    """service token（workbuddy）觸發向已註冊 subscriber 派送。"""
+    sub = db.get_webhook_subscriber(req.subscriber_id)
+    if not sub:
+        raise HTTPException(status_code=404, detail="webhook subscriber 唔存在")
+    if not sub["active"]:
+        raise HTTPException(status_code=400, detail="subscriber 已停用")
+    result = _deliver_webhook(sub, req.event, req.payload)
+    return {"subscriber_id": req.subscriber_id, **result}
+
+
+@app.post("/api/webhook/receive")
+def api_webhook_receive(req: WebhookReceiveReq, request: Request,
+                       _ctx=Depends(_require_scope("webhook:receive"))):
+    """service token（workbuddy）入站事件：記低 audit log，回 202。"""
+    src = getattr(request.state, "integration", None) or "service"
+    eid = db.log_webhook_event("inbound", src, req.event, req.payload, "received")
+    return JSONResponse(status_code=202, content={"id": eid, "status": "received"})
 
 
 # ---------------- Token revocation（Phase 2D-2）----------------

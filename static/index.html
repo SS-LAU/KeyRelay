@@ -311,6 +311,9 @@ tr.flash td{animation:flash 1.6s ease}
         <a data-view="users">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 11a3 3 0 1 0 0-6M21 20a6 6 0 0 0-5-5.9"/></svg>
           用戶管理</a>
+        <a data-view="service-tokens">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="8" r="4"/><path d="M11 11l8 8M16 16l2-2M14 14l2-2"/></svg>
+          服務憑證</a>
         <a data-view="settings">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3 1a7 7 0 0 0-2-1.2L14.2 3h-4l-.4 2.4a7 7 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 2 1.2l.4 2.4h4l.4-2.4a7 7 0 0 0 2-1.2l2.3 1 2-3.4-2-1.5c.1-.4.1-.8.1-1.2Z"/></svg>
           設定</a>
@@ -508,6 +511,25 @@ tr.flash td{animation:flash 1.6s ease}
         <div id="user-empty"></div>
       </div>
 
+      <!-- ============ SERVICE TOKENS VIEW (Phase 2E) ============ -->
+      <div id="view-service-tokens" style="display:none">
+        <div class="shead"><h2>服務憑證 · Service Token（M2M 長期）</h2><span class="count" id="st-count">0 張</span><span class="hint">Phase 2E · admin 專用 · 豁免 15 分閒置自鎖</span></div>
+        <form class="agent-form" id="st-form" autocomplete="off" style="grid-template-columns:1.6fr 1.2fr 1.2fr auto">
+          <div class="fld"><label>名稱</label><input name="name" placeholder="ToolJet 接入" required /></div>
+          <div class="fld"><label>Integration</label><select name="integration"><option value="tooljet">ToolJet</option><option value="workbuddy">WorkBuddy</option><option value="custom">Custom</option></select></div>
+          <div class="fld"><label>過期日（可留空 = 永久）</label><input name="expiry" placeholder="YYYY-MM-DD" /></div>
+          <button class="add-btn" type="submit">+ 發卡</button>
+        </form>
+        <div class="peek-hint">Scopes 自動跟 <b>integration</b> 最小權限（ToolJet 純讀 / WorkBuddy 讀 + webhook / Custom 淨 health）。要自訂就 curl <code style="font:11px var(--font-mono)">POST /api/service-tokens</code> 顯式傳 scopes。</div>
+        <div class="tablewrap">
+          <table>
+            <thead><tr><th>名稱</th><th>Integration</th><th>Scopes</th><th>狀態</th><th>使用次數</th><th>最後使用</th><th>建立時間</th><th></th></tr></thead>
+            <tbody id="st-body"></tbody>
+          </table>
+        </div>
+        <div id="st-empty"></div>
+      </div>
+
     </section>
   </div>
 </div>
@@ -520,7 +542,7 @@ tr.flash td{animation:flash 1.6s ease}
    - 現為演示：USE_DEMO=true 提供模擬數據，banner 已誠實標註。
    ========================================================================= */
 const USE_DEMO = true;
-const APP_VERSION = '1.4.0';  /* UI 版本控制：每次重大 UI 更新遞增，顯示於 footer */
+const APP_VERSION = '1.5.0';  /* UI 版本控制：每次重大 UI 更新遞增，顯示於 footer */
 /* 立即標記 JS 已開始執行（幫助診斷「所有掣冇反應」問題） */
 try{ (document.getElementById('app-version')||{}).textContent='loading v'+APP_VERSION; }catch(e){}
 /* 等 DOM 解析完成再執行：#token-close 等 modal 元素位於 <script> 之後，
@@ -619,6 +641,20 @@ const DEMO_USERS = [
   {id:1,username:"admin",role:"admin",created_at:"2026-08-14 12:34:01"},
   {id:2,username:"viewer1",role:"viewer",created_at:"2026-08-14 13:02:17"}
 ];
+/* 演示用 service token（USE_DEMO 時 render；實際接 live 會由 /api/service-tokens 取） */
+const DEMO_SERVICE_TOKENS = [
+  {id:1,name:"ToolJet 面板",integration:"tooljet",scopes:["health:read","metrics:read","dashboard:read","budget:read","agents:read","users:read"],active:true,use_count:142,last_used:"2026-08-14T09:12:03",created_at:"2026-08-14T08:00:00"},
+  {id:2,name:"WorkBuddy webhook",integration:"workbuddy",scopes:["health:read","metrics:read","dashboard:read","agents:read","webhook:send","webhook:receive"],active:true,use_count:37,last_used:"2026-08-14T11:40:21",created_at:"2026-08-14T08:30:00"},
+  {id:3,name:"舊 CI token",integration:"custom",scopes:["health:read"],active:false,use_count:0,last_used:null,created_at:"2026-07-30T10:00:00"}
+];
+function DEMO_ST_PRESET(integration){
+  const P={
+    tooljet:["health:read","metrics:read","dashboard:read","budget:read","agents:read","users:read"],
+    workbuddy:["health:read","metrics:read","dashboard:read","agents:read","webhook:send","webhook:receive"],
+    custom:["health:read"]
+  };
+  return P[integration]||P.custom;
+}
 
 /* ---------- 真實取數（接入點） ---------- */
 async function getState(){
@@ -1006,6 +1042,82 @@ $('#user-form').addEventListener('submit',async e=>{
   else{ try{ await api('POST','/api/users',payload); f.reset(); loadUsers(); }catch(e){ alert('新增失敗：'+e); } }
 });
 
+/* ---------- 服務憑證（Phase 2E：Service Token 管理 UI） ---------- */
+const ST_INTEGRATION_LABEL = {tooljet:"ToolJet", workbuddy:"WorkBuddy", custom:"Custom"};
+function stBadge(active){
+  return active
+    ? '<span class="abadge configured">生效中</span>'
+    : '<span class="abadge misconfigured">已撤銷</span>';
+}
+async function loadServiceTokens(){
+  const body=$('#st-body'); body.innerHTML='';
+  const empty=$('#st-empty'); empty.innerHTML='';
+  let toks;
+  try{
+    if(USE_DEMO){ toks=DEMO_SERVICE_TOKENS; }
+    else{ const r=await api('GET','/api/service-tokens'); toks=r.service_tokens||[]; }
+  }catch(e){
+    empty.innerHTML=`<div class="empty" style="margin-top:14px"><div class="et">無法載入服務憑證</div><div class="es">${String(e)}</div></div>`;
+    return;
+  }
+  $('#st-count').textContent=toks.length+' 張';
+  if(toks.length===0){
+    empty.innerHTML=`<div class="empty" style="margin-top:14px">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="8" r="4"/><path d="M11 11l8 8"/></svg>
+      <div class="et">尚未發出任何 Service Token</div>
+      <div class="es">Service Token 係 M2M 長期憑證，畀 ToolJet / WorkBuddy 等整合穩定接入 /api（豁免 15 分閒置自鎖）。用上方表單發卡。</div></div>`;
+    return;
+  }
+  toks.forEach(t=>{
+    const tr=document.createElement('tr'); tr.dataset.id=t.id;
+    const scopes=(t.scopes||[]).map(s=>`<span class="tag">${s}</span>`).join('');
+    tr.innerHTML=`
+      <td><div class="name"><span class="ava">${(t.name||'?')[0]}</span>${t.name||'—'}</div></td>
+      <td><span class="num-cell">${ST_INTEGRATION_LABEL[t.integration]||t.integration||'—'}</span></td>
+      <td><div class="tags">${scopes||'<span class="tag">—</span>'}</div></td>
+      <td>${stBadge(t.active!==false && !t.expired)}</td>
+      <td class="num-cell">${t.use_count||0}</td>
+      <td class="num-cell">${t.last_used||'—'}</td>
+      <td class="num-cell">${(t.created_at||'').slice(0,19).replace('T',' ') || '—'}</td>
+      <td><div style="display:flex;gap:6px">
+        <button class="del-btn st-revoke" data-id="${t.id}">撤銷</button>
+        <button class="del-btn st-del" data-id="${t.id}">刪除</button>
+      </div></td>`;
+    body.appendChild(tr);
+  });
+  body.querySelectorAll('.st-revoke').forEach(b=>b.addEventListener('click',async()=>{
+    if(!confirm('撤銷呢張 Service Token？即時失效，但保留審計紀錄。'))return;
+    if(USE_DEMO){ const i=DEMO_SERVICE_TOKENS.findIndex(x=>x.id==b.dataset.id); if(i>=0){DEMO_SERVICE_TOKENS[i].active=false;} loadServiceTokens(); }
+    else{ await api('POST',`/api/service-tokens/${b.dataset.id}/revoke`); loadServiceTokens(); }
+  }));
+  body.querySelectorAll('.st-del').forEach(b=>b.addEventListener('click',async()=>{
+    if(!confirm('永久刪除呢張 Service Token（連審計紀錄一齊清）？'))return;
+    if(USE_DEMO){ const i=DEMO_SERVICE_TOKENS.findIndex(x=>x.id==b.dataset.id); if(i>=0)DEMO_SERVICE_TOKENS.splice(i,1); loadServiceTokens(); }
+    else{ await api('DELETE',`/api/service-tokens/${b.dataset.id}`); loadServiceTokens(); }
+  }));
+}
+$('#st-form').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const f=e.target;
+  const payload={name:f.name.value.trim(),integration:f.integration.value,expiry:(f.expiry.value||'').trim()};
+  if(!payload.name){alert('請填名稱');return;}
+  if(USE_DEMO){
+    DEMO_SERVICE_TOKENS.unshift({id:Date.now(),name:payload.name,integration:payload.integration,
+      scopes:DEMO_ST_PRESET(payload.integration),active:true,use_count:0,last_used:null,
+      created_at:new Date().toISOString()});
+    f.reset();
+    loadServiceTokens();
+    showTokenModal('kr_svc_'+Math.random().toString(36).slice(2,18));
+    return;
+  }
+  try{
+    const r=await api('POST','/api/service-tokens',payload);
+    f.reset();
+    loadServiceTokens();
+    showTokenModal(r.token);
+  }catch(e){ alert('發卡失敗：'+e); }
+});
+
 /* ---------- 設定（Phase 3） ---------- */
 async function loadSearch(){
   const q=$('#search-q').value||'';
@@ -1169,15 +1281,17 @@ function setView(v){
   $('#view-vault').style.display = v==='vault'?'block':'none';
   $('#view-agents').style.display = v==='agents'?'block':'none';
   $('#view-users').style.display = v==='users'?'block':'none';
+  $('#view-service-tokens').style.display = v==='service-tokens'?'block':'none';
   $('#view-trends').style.display = v==='trends'?'block':'none';
   $('#view-settings').style.display = v==='settings'?'block':'none';
   $('#view-search').style.display = v==='search'?'block':'none';
-  $('#view-title').textContent = v==='vault'?'憑證庫':v==='agents'?'代理管理':v==='search'?'搜尋':v==='users'?'用戶管理':v==='settings'?'設定':v==='trends'?'趨勢 / 匯出':'儀表板';
-  $('#view-crumb').textContent = v==='vault'?'只讀預覽 · 跳轉自「需要處理」':v==='agents'?'Phase 1 · 手動新增 + 狀態監控':v==='search'?'跨憑證 / 代理 / 事件':v==='users'?'Phase 2D · 多 user 管理（admin 專用）':v==='settings'?'Phase 3 · 本地設定':'營運概覽 · 本地優先';
+  $('#view-title').textContent = v==='vault'?'憑證庫':v==='agents'?'代理管理':v==='search'?'搜尋':v==='users'?'用戶管理':v==='service-tokens'?'服務憑證':v==='settings'?'設定':v==='trends'?'趨勢 / 匯出':'儀表板';
+  $('#view-crumb').textContent = v==='vault'?'只讀預覽 · 跳轉自「需要處理」':v==='agents'?'Phase 1 · 手動新增 + 狀態監控':v==='search'?'跨憑證 / 代理 / 事件':v==='users'?'Phase 2D · 多 user 管理（admin 專用）':v==='service-tokens'?'Phase 2E · M2M 長期憑證（admin 專用）':v==='settings'?'Phase 3 · 本地設定':'營運概覽 · 本地優先';
   if(v==='agents') loadAgents();
   if(v==='search') loadSearch();
   if(v==='users') loadUsers();
   if(v==='settings') renderSettings();
+  if(v==='service-tokens') loadServiceTokens();
 }
 function goVault(targetId){
   setView('vault');
@@ -1341,8 +1455,8 @@ setInterval(function(){ try{ load(); }catch(e){ console.error('[KR] interval loa
 <!-- Token 明文彈窗：rotate 後只顯一次 -->
 <div id="token-modal" class="modal" hidden>
   <div class="modal-box">
-    <h3>Per-Agent Token（只顯一次）</h3>
-    <p class="modal-sub">複製落你個 agent 配置（例如 Codex / Claude Code / OpenCode 嘅 API key）。關咗就再睇唔到，要再輪換。</p>
+    <h3>API Token（只顯一次）</h3>
+    <p class="modal-sub">複製落你嘅整合配置（例如 ToolJet / WorkBuddy 嘅 API key 欄位，或 agent 配置）。關咗就再睇唔到，要再輪換。</p>
     <div class="token-show"><code id="token-text"></code><button id="token-copy" class="tok-copy">複製</button></div>
     <div class="modal-actions"><button id="token-close" class="tok-close">我記低咗，關咗</button></div>
   </div>

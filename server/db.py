@@ -124,6 +124,40 @@ def init_db():
         c.execute(
             "CREATE INDEX IF NOT EXISTS idx_service_tokens_hash ON service_tokens(token_hash)"
         )
+        # Phase 2E：Webhook（webhook:send / webhook:receive 範圍落地）
+        # - webhook_subscribers：admin 註冊嘅派送目標（URL + 事件 + HMAC secret）
+        # - webhook_events：入站 / 出站 webhook 審計 log（只記 metadata，唔記 secret）
+        c.execute(
+            """CREATE TABLE IF NOT EXISTS webhook_subscribers (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                url TEXT NOT NULL,
+                events TEXT NOT NULL DEFAULT '[]',
+                secret TEXT NOT NULL DEFAULT '',
+                active INTEGER NOT NULL DEFAULT 1,
+                failure_count INTEGER NOT NULL DEFAULT 0,
+                last_delivered TEXT,
+                last_status INTEGER,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )"""
+        )
+        c.execute(
+            """CREATE TABLE IF NOT EXISTS webhook_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                direction TEXT NOT NULL,
+                source TEXT NOT NULL DEFAULT '',
+                event TEXT NOT NULL,
+                payload TEXT NOT NULL DEFAULT '{}',
+                status TEXT NOT NULL DEFAULT '',
+                detail TEXT NOT NULL DEFAULT '',
+                delivered_at TEXT,
+                created_at TEXT NOT NULL
+            )"""
+        )
+        c.execute(
+            "CREATE INDEX IF NOT EXISTS idx_webhook_events_created ON webhook_events(created_at)"
+        )
 
 
 def _add_col(c, table, col, definition):
@@ -1031,6 +1065,148 @@ def touch_service_token(sid: int):
             )
     except Exception:
         pass
+
+
+# ---------- Webhook（Phase 2E：webhook:send / webhook:receive 範圍落地）----------
+# 設計：admin 先喺 /api/webhooks 註冊 subscriber（URL + 事件 + secret）；
+# 之後 service token（workbuddy）用 webhook:send 觸發向 subscriber 派送、
+# 用 webhook:receive 入站事件。SSRF 安全：send 淨係去已註冊 subscriber
+# （建立時已驗證 http/https），token 唔可以指定 arbitrary URL。
+_WEBHOOK_EVENTS_LIMIT = 200
+
+
+def _valid_webhook_url(url: str) -> bool:
+    """只接受 http/https，防 file:// / gopher:// 等 SSRF 向量。"""
+    return isinstance(url, str) and url.startswith(("http://", "https://"))
+
+
+def create_webhook_subscriber(name: str, url: str, events=None, secret: str = "") -> int:
+    if not _valid_webhook_url(url):
+        raise ValueError("webhook url 必須係 http:// 或 https://")
+    name = (name or "").strip() or "webhook"
+    events = [e for e in (events or []) if isinstance(e, str)]
+    if not secret:
+        secret = crypto.gen_proxy_token()[0]  # 32-byte hex，做 HMAC key
+    now = dt.datetime.now(dt.timezone.utc).isoformat()
+    with _conn() as c:
+        cur = c.execute(
+            "INSERT INTO webhook_subscribers(name, url, events, secret, active, "
+            "failure_count, created_at, updated_at) VALUES(?,?,?,?,1,0,?,?)",
+            (name, url, json.dumps(events), secret, now, now),
+        )
+        wid = cur.lastrowid
+    return wid
+
+
+def list_webhook_subscribers() -> list:
+    with _conn() as c:
+        rows = c.execute(
+            "SELECT id, name, url, events, active, failure_count, last_delivered, "
+            "last_status, created_at, updated_at FROM webhook_subscribers ORDER BY id DESC"
+        ).fetchall()
+    out = []
+    for r in rows:
+        d = dict(r)
+        try:
+            d["events"] = json.loads(d.get("events") or "[]")
+        except Exception:
+            d["events"] = []
+        d["active"] = bool(d["active"])
+        out.append(d)
+    return out
+
+
+def get_webhook_subscriber(wid: int) -> Optional[dict]:
+    with _conn() as c:
+        r = c.execute(
+            "SELECT id, name, url, events, secret, active, failure_count, last_delivered, "
+            "last_status, created_at, updated_at FROM webhook_subscribers WHERE id=?",
+            (wid,),
+        ).fetchone()
+    if not r:
+        return None
+    d = dict(r)
+    try:
+        d["events"] = json.loads(d.get("events") or "[]")
+    except Exception:
+        d["events"] = []
+    d["active"] = bool(d["active"])
+    return d
+
+
+def update_webhook_subscriber(wid: int, **fields) -> Optional[dict]:
+    allowed = {"name", "url", "events", "active"}
+    fields = {k: v for k, v in fields.items() if k in allowed and v is not None}
+    cur = get_webhook_subscriber(wid)
+    if not cur:
+        return None
+    if "url" in fields and not _valid_webhook_url(fields["url"]):
+        raise ValueError("webhook url 必須係 http:// 或 https://")
+    if "events" in fields:
+        fields["events"] = json.dumps([e for e in fields["events"] if isinstance(e, str)])
+    if "active" in fields:
+        fields["active"] = 1 if fields["active"] else 0
+    if not fields:
+        return cur
+    sets = ", ".join(f"{k}=?" for k in fields)
+    with _conn() as c:
+        c.execute(
+            f"UPDATE webhook_subscribers SET {sets}, updated_at=? WHERE id=?",
+            tuple(fields.values()) + (dt.datetime.now(dt.timezone.utc).isoformat(), wid),
+        )
+    return get_webhook_subscriber(wid)
+
+
+def delete_webhook_subscriber(wid: int) -> bool:
+    with _conn() as c:
+        cur = c.execute("DELETE FROM webhook_subscribers WHERE id=?", (wid,))
+        return cur.rowcount > 0
+
+
+def record_webhook_delivery(wid: int, ok: bool, status: Optional[int]):
+    now = dt.datetime.now(dt.timezone.utc).isoformat()
+    with _conn() as c:
+        c.execute(
+            "UPDATE webhook_subscribers SET last_delivered=?, last_status=?, "
+            "failure_count=failure_count + ? WHERE id=?",
+            (now, status, 0 if ok else 1, wid),
+        )
+
+
+def log_webhook_event(direction: str, source: str, event: str,
+                      payload=None, status: str = "", detail: str = "",
+                      delivered_at: str = "") -> int:
+    now = dt.datetime.now(dt.timezone.utc).isoformat()
+    try:
+        blob = json.dumps(payload, ensure_ascii=False)
+    except Exception:
+        blob = str(payload)
+    with _conn() as c:
+        cur = c.execute(
+            "INSERT INTO webhook_events(direction, source, event, payload, status, detail, "
+            "delivered_at, created_at) VALUES(?,?,?,?,?,?,?,?)",
+            (direction, source or "", event or "", blob, status or "", detail or "",
+             delivered_at or "", now),
+        )
+        return cur.lastrowid
+
+
+def list_webhook_events(limit: int = _WEBHOOK_EVENTS_LIMIT) -> list:
+    with _conn() as c:
+        rows = c.execute(
+            "SELECT id, direction, source, event, payload, status, detail, delivered_at, created_at "
+            "FROM webhook_events ORDER BY id DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+    out = []
+    for r in rows:
+        d = dict(r)
+        try:
+            d["payload"] = json.loads(d.get("payload") or "{}")
+        except Exception:
+            pass
+        out.append(d)
+    return out
 
 
 # ---------- 統計 ----------
