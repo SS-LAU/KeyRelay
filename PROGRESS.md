@@ -1,7 +1,7 @@
 # KeyRelay 整體開發進度（PROGRESS）
 
-> 最後更新：2026-08-14 ｜ 基準：PRD-API-Dashboard.md（workspace 根目錄）｜ 證據來自實際 code / git，非 summary
-> 當前位置：**Phase 1a / 1b 全完成；Phase 2E（M2M Service Token + Webhook）全完成；Phase 2 核心排程 / 趨勢 / 匯出仍缺；Phase 3 未開**
+> 最後更新：2026-08-17 ｜ 基準：PRD-API-Dashboard.md（workspace 根目錄）｜ 證據來自實際 code / git，非 summary
+> 當前位置：**Phase 1a / 1b 全完成；Phase 2E（M2M Service Token + Webhook）全完成；Phase 2 趨勢圖 / 匯出 / 30s 排程健康檢查 全完成；剩路由 UI / 自動掃描擴展；Phase 3 未開**
 
 圖例：✅ 完成 ｜ 🟡 部分（有基礎未完整）｜ ❌ 未做 ｜ 📋 只係計劃（design doc，未寫 code）
 
@@ -33,10 +33,10 @@
 |---|---|---|
 | 路由策略（load balance / 填滿優先） | 🟡 | keypool 已有 ROUND_ROBIN/WEIGHTED/LEAST_FAILURE；無 UI 設定 + 無「填滿優先」專項 |
 | Fallback 模型（virtual→real） | 🟡 | cross-provider fallback ✅；model-level fallback 未確認 |
-| 趨勢圖 | ❌ | 無時間序 endpoint（`/api/metrics` 只計數） |
-| 匯出 | ❌ | 無 `/api/export` |
+| 趨勢圖 | ✅ | `/api/trends` + `db.get_trends()` 讀 `events` 表按 provider 時間分桶（test_trends_export.py） |
+| 匯出 | ✅ | `/api/export` 支援 events / metrics CSV（test_trends_export.py） |
 | 自動掃描 | 🟡 | `/api/agents/scan` 基礎已做；自動發現 provider / 批量擴展留 Phase 2.5 |
-| 健康檢查（排程） | 🟡 | `/api/health` 有；但「每 30s 排程探活」未實作（靠 dashboard 拉） |
+| 健康檢查（排程） | ✅ | FastAPI lifespan 起 30s loop → `keypool.probe_all()` 主動探活（trust_env=False 共用 client）；`/api/health` 加 `last_scheduled_check`/`scheduler_running` |
 
 ### Phase 2E — M2M / Service Token + Webhook（本輪新增）
 | 項 | 狀態 | 證據 |
@@ -69,9 +69,11 @@
 ---
 
 ## 3. Git / 測試
-- HEAD = `8589338`「Phase 2E: Service Token（M2M 長期憑證，豁免閒置自鎖）」，已 push `origin/main`
-- **187 tests passed**（`pytest`，受控 env `/Users/sum/.workbuddy/binaries/python/envs/default/bin/python`）
+- HEAD = `a49ddc8`「feat: 30s 排程健康檢查（Phase 2）」，已 push `origin/main`
+- **193 tests passed**（`pytest`，受控 env `/Users/sum/.workbuddy/binaries/python/envs/default/bin/python`）
 - 最近 commits（節選）：
+  - `a49ddc8` feat: 30s 排程健康檢查（Phase 2）
+  - `77094fb` Phase 2E: Webhook 端點 + Dashboard Service Token 卡 + PROGRESS 重寫
   - `8589338` Phase 2E: Service Token
   - `3fece82` fix: 修復「所有掣冇反應」
   - `9ce2f41` fix: 加頂層 error boundary + loading 指示器
@@ -80,32 +82,24 @@
   - `d761cc8` Phase 2（fallback / cost-budget / RBAC / jti）
   - `5ea3053` Initial commit
 
-### 未提交 / 待 push 文物（git status，本 session 改動）
-- **modified:** `server/db.py`（webhook 表 + 全套函數）
-- **modified:** `server/main.py`（webhook routes + request models + imports hmac/hashlib）
-- **modified:** `static/index.html`（Service Token 卡 + APP_VERSION 1.4.0→1.5.0）
-- **modified:** `tests/conftest.py`（`clean_state` 加 `webhook_subscribers`/`webhook_events`）
-- **untracked:** `tests/test_webhooks.py`（11 tests，覆蓋 CRUD / SSRF / HMAC / 審計 / scope 邊界）
-- ⚠️ `.omo/` untracked — 外部工具生成，**非本 repo 產物，唔 commit**
-→ 建議 commit：「Phase 2E: Webhook 端點 + Dashboard Service Token 卡 + PROGRESS 重寫」後 push（ECC pre-push hook 跑 pytest gate）
+### 工作樹狀態
+- ✅ 乾淨：本輪全部改動（30s 排程健康檢查 + `.omo/` gitignore）已 commit + push。
+- ⚠️ `.omo/` 已加 `.gitignore`（外部 run-continuation 工具緩存，唔入版本庫）。
 
 ---
 
 ## 4. 已知 gap / 阻礙
 1. **server 跨 turn 被環境 kill** → live 驗收要同 turn 做 / 開頭先重起（唔影響 code，影響 demo）。
-2. **per-agent 歸因未落 proxy** — main.py:735 註明「per-agent 歸因留 Phase 2 加 X-KeyRelay-Agent header」。per-agent token 已可 rotate/revoke/status（main.py:877-895 + db.py:776-830），但 proxy 行 proxy 時仲未 attach `agent_id`（暫只 global token / legacy / admin）。
-3. **趨勢圖 ❌**（`/api/metrics` 只計數，無時間序 endpoint）。
-4. **匯出 ❌**（無 `/api/export`）。
-5. **健康檢查排程（30s 探活）未實作**，靠 dashboard 拉。
-6. **Phase 2 自動掃描** 只做到 `/api/agents/scan` 基礎，擴展（自動發現 provider / 批量）留 Phase 2.5。
+2. **Phase 2 自動掃描** 只做到 `/api/agents/scan` 基礎，擴展（自動發現 provider / 批量）留 Phase 2.5。
+3. **路由策略 UI 設定 + 「填滿優先」** 未做（keypool 已有 ROUND_ROBIN/WEIGHTED/LEAST_FAILURE，但無 UI + 無 dedicated fill-priority）。
+4. **model-level fallback** 未確認（cross-provider fallback ✅）。
 
 ---
 
 ## 5. 下一步（用戶排嘅順序）
-**Vault → 用量追蹤 → 代理管理 → 擴展 → M2M/Webhook（done）→ 排程/趨勢/匯出**
-- 已完成：Vault ✅ 用量 ✅ 代理管理（agents）✅ M2M Service Token ✅ Webhook ✅
+**Vault → 用量追蹤 → 代理管理 → 擴展 → M2M/Webhook → 趨勢圖/匯出/30s 健康檢查（done）→ 路由 UI / 自動掃描擴展**
+- 已完成：Vault ✅ 用量 ✅ 代理管理（agents）✅ M2M Service Token ✅ Webhook ✅ 趨勢圖 ✅ 匯出 ✅ per-agent 歸因 ✅ 30s 排程健康檢查 ✅
+- 用戶列嘅 4 項（趨勢圖 / export / 30s / per-agent）：3 項（趨勢圖 / export / per-agent）對返真 code 發現早已實做 + 有 test；得 **30s 排程健康檢查** 係真缺口，本輪補完（commit `a49ddc8`）。
 - 下一步建議：
-  1. **commit + push 本 session 改動**（webhook + dashboard + PROGRESS），過 ECC pytest gate
-  2. Phase 2 剩項：趨勢圖時間序 endpoint、`/api/export`、30s 排程健康檢查
-  3. **per-agent 歸因落地**：proxy 行 proxy 時 attach `X-KeyRelay-Agent`（main.py:735 標記）
-  4. Phase 3 比價 / 擷取擴展（非目標可選）
+  1. Phase 2 剩項：路由策略 UI 設定 / 「填滿優先」、自動掃描擴展（Phase 2.5）
+  2. Phase 3 比價 / 擷取擴展（非目標可選）
