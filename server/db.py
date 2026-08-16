@@ -315,15 +315,26 @@ def list_users():
 
 # ---------- Phase 3 擴展：trends + export ----------
 def get_trends(window: str = "24h"):
-    """回傳時間序列統計（依 window 截取 events 表），逐 provider/model 聚合 count。"""
-    import math, time
+    """回傳 trends：聚合 count（series）+ 時間分桶（chart，畀線圖用）。
+
+    回傳 dict：
+      - window: 原樣
+      - series: [{provider, model, status, cnt, ts}, ...]（舊格式，向前兼容）
+      - chart:  [{provider, points:[{t, count}, ...]}, ...]（每 provider 一條時間線）
+    """
+    import time
+    from collections import defaultdict
     now = time.time()
     if window == "7d":
         since = now - 7 * 86400
+        bucket = 6 * 3600
     elif window == "30d":
         since = now - 30 * 86400
+        bucket = 86400
     else:
         since = now - 86400  # 24h
+        bucket = 3600
+    nbuckets = int((now - since) // bucket) + 1
     with _conn() as c:
         rows = c.execute("""
             SELECT provider, model, status, COUNT(*) as cnt, ts
@@ -332,8 +343,24 @@ def get_trends(window: str = "24h"):
             GROUP BY provider, model, status
             ORDER BY ts ASC
         """, (since,)).fetchall()
-    # 轉成易於繪圖格式：[{provider, model, status, count, ts}, ...]
-    return [dict(r) for r in rows]
+        series = [dict(r) for r in rows]
+        raw = c.execute(
+            "SELECT provider, ts FROM events WHERE ts >= ? AND provider IS NOT NULL",
+            (since,),
+        ).fetchall()
+    # 時間分桶：每 provider 一條線
+    prov_buckets = defaultdict(lambda: [0] * nbuckets)
+    for r in raw:
+        idx = int((r["ts"] - since) // bucket)
+        if 0 <= idx < nbuckets:
+            prov_buckets[r["provider"]][idx] += 1
+    chart = []
+    for prov, counts in prov_buckets.items():
+        chart.append({
+            "provider": prov,
+            "points": [{"t": since + i * bucket, "count": counts[i]} for i in range(nbuckets)],
+        })
+    return {"window": window, "series": series, "chart": chart}
 
 
 def export_events(limit: int = 500) -> str:

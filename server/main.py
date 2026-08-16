@@ -663,7 +663,7 @@ def api_search(q: str = "", type: str = "all",
 
 @app.get("/api/trends")
 def api_trends(window: str = "24h", dek: bytes = Depends(_auth)):
- return {"window": window, "series": db.get_trends(window=window)}
+    return db.get_trends(window=window)
 
 
 @app.get("/api/export")

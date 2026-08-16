@@ -75,6 +75,21 @@ def test_trends_window_7d(authed):
     assert r.json()["window"] == "7d"
 
 
+def test_trends_chart_present(authed):
+    c, h = authed
+    import time as _t
+    now = _t.time()
+    db.append_event(ts=now, event="proxy.request", key_id=1, provider="openai", model="gpt-4", status=200, category="llm")
+    r = c.get("/api/trends?window=30d", headers=h)
+    body = r.json()
+    assert "chart" in body
+    assert isinstance(body["chart"], list)
+    ch = next((x for x in body["chart"] if x["provider"] == "openai"), None)
+    assert ch is not None
+    assert len(ch["points"]) >= 1
+    assert all("t" in p and "count" in p for p in ch["points"])
+
+
 def test_export_events_csv(authed):
     c, h = authed
     r = c.get("/api/export?type=events&format=csv", headers=h)
