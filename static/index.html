@@ -523,6 +523,10 @@ const USE_DEMO = true;
 const APP_VERSION = '1.4.0';  /* UI 版本控制：每次重大 UI 更新遞增，顯示於 footer */
 /* 立即標記 JS 已開始執行（幫助診斷「所有掣冇反應」問題） */
 try{ (document.getElementById('app-version')||{}).textContent='loading v'+APP_VERSION; }catch(e){}
+/* 等 DOM 解析完成再執行：#token-close 等 modal 元素位於 <script> 之後，
+   若立即執行會因元素尚未解析而得到 null → addEventListener 拋錯 → 整段 script 中斷 → 全部掣冇反應。
+   改用 DOMContentLoaded，確保所有元素（含 modal）就位後才綁定事件。 */
+document.addEventListener('DOMContentLoaded', () => {
 /* Auth state */
 let SESSION_TOKEN = null;      // JWT session token (in-memory)
 let CURRENT_USER = null;       // {id, username, role}
@@ -1167,6 +1171,7 @@ function setView(v){
   $('#view-users').style.display = v==='users'?'block':'none';
   $('#view-trends').style.display = v==='trends'?'block':'none';
   $('#view-settings').style.display = v==='settings'?'block':'none';
+  $('#view-search').style.display = v==='search'?'block':'none';
   $('#view-title').textContent = v==='vault'?'憑證庫':v==='agents'?'代理管理':v==='search'?'搜尋':v==='users'?'用戶管理':v==='settings'?'設定':v==='trends'?'趨勢 / 匯出':'儀表板';
   $('#view-crumb').textContent = v==='vault'?'只讀預覽 · 跳轉自「需要處理」':v==='agents'?'Phase 1 · 手動新增 + 狀態監控':v==='search'?'跨憑證 / 代理 / 事件':v==='users'?'Phase 2D · 多 user 管理（admin 專用）':v==='settings'?'Phase 3 · 本地設定':'營運概覽 · 本地優先';
   if(v==='agents') loadAgents();
@@ -1207,6 +1212,7 @@ async function load(){
       $('#m-sr').classList.remove('sk');
       btn.classList.remove('spin');
     }
+    $('#app-version').textContent = 'v' + APP_VERSION + ' · DEMO';
     return;
   }
   /* auth gate: need a valid session token */
@@ -1330,6 +1336,7 @@ $('#refresh-btn').addEventListener('click',load);
 /* 頂層 error boundary：確保就算 load() crash 都唔會拖死頁面 */
 try{ load(); }catch(e){ console.error('[KR] load() crash:',e); document.body.insertAdjacentHTML('afterbegin','<div style="position:fixed;top:0;left:0;right:0;background:#c53030;color:#fff;padding:8px 14px;font:13px/1.4 system-ui;z-index:99999">⚠ KeyRelay JS error: '+String(e).replace(/</g,'\\&lt;')+' <small style="opacity:.6">(Console 有詳情)</small></div>'); }
 setInterval(function(){ try{ load(); }catch(e){ console.error('[KR] interval load crash:',e); } }, 30000);
+});
 </script>
 <!-- Token 明文彈窗：rotate 後只顯一次 -->
 <div id="token-modal" class="modal" hidden>
