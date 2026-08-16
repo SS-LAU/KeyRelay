@@ -301,10 +301,10 @@ def test_dashboard_static_files_served(client):
     for path in ["/", "/index.html", "/app.js", "/styles.css"]:
         r = client.get(path)
         assert r.status_code == 200, f"Missing static asset: {path} ({r.status_code})"
-    # index.html 應有儀表板埋點
+    # index.html 應有真·dashboard 標記（唔係舊原型）
     html = client.get("/index.html").text
-    assert "stat-total" in html, "Dashboard total-key card missing from HTML"
-    assert "stat-exp" in html, "Dashboard expiring card missing from HTML"
+    assert 'data-view="dashboard"' in html, "dashboard view 標記缺失"
+    assert "renderTrendChart" in html, "trends 線圖功能缺失"
 
 
 def test_dashboard_health_endpoint(client):
@@ -338,10 +338,10 @@ def test_dashboard_metrics_endpoint_complete_schema(client):
 
 
 def test_dashboard_frontend_calls_api_endpoints():
-    """C3-4: dashboard.html 有引用 /api/health、/api/metrics、/api/agents（證明前端有 consume）。"""
+    """C3-4: index.html（真·dashboard）有引用 /api/health、/api/metrics、/api/agents。"""
     import pathlib
     ROOT = pathlib.Path(__file__).resolve().parent.parent
-    js = (ROOT / "static" / "dashboard.html").read_text(encoding="utf-8")
+    js = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
     assert "/api/health" in js, "dashboard.html 冇打 /api/health，dashboard 無法顯示 proxy 狀態"
     assert "/api/metrics" in js, "dashboard.html 冇打 /api/metrics，dashboard 無法顯示用量"
     # Phase 1 代理管理模塊應已接 /api/agents
