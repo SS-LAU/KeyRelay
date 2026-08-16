@@ -115,3 +115,18 @@ def test_export_bad_format(authed):
     c, h = authed
     r = c.get("/api/export?type=events&format=xlsx", headers=h)
     assert r.status_code == 400
+
+
+def test_export_buttons_use_authed_fetch_not_raw_anchor():
+    """Regression: live mode export 唔可以係 raw <a href> 漏 auth header 而 403。
+    static/index.html 應改用 data-export 掣 + downloadExport()（帶 SESSION_TOKEN）。"""
+    import pathlib
+    root = pathlib.Path(__file__).resolve().parent.parent
+    html = (root / "static" / "index.html").read_text(encoding="utf-8")
+    # 唔可以再有直接打 /api/export 嘅 raw anchor（live mode 會 403）
+    assert 'href="/api/export' not in html, "raw export anchor 會喺 live mode 漏 auth"
+    # 新做法：data-export 掣 + downloadExport() 帶 SESSION_TOKEN
+    assert 'data-export="events"' in html
+    assert 'data-export="metrics"' in html
+    assert "function downloadExport" in html
+    assert "Bearer '+SESSION_TOKEN" in html

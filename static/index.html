@@ -479,8 +479,9 @@ tr.flash td{animation:flash 1.6s ease}
         <div id="trend-chart" style="margin-top:14px"></div>
         <div id="trend-empty"></div>
         <div style="margin-top:18px">
-          <a class="add-btn" style="display:inline-flex;text-decoration:none;color:inherit" href="/api/export?type=events&format=csv" download>⬇ 匯出 events CSV</a>
-          <a class="add-btn" style="display:inline-flex;text-decoration:none;color:inherit;margin-left:8px" href="/api/export?type=metrics&format=csv" download>⬇ 匯出 metrics CSV</a>
+          <button class="add-btn" type="button" data-export="events">⬇ 匯出 events CSV</button>
+          <button class="add-btn" type="button" data-export="metrics" style="margin-left:8px">⬇ 匯出 metrics CSV</button>
+          <span id="export-status" class="hint" style="margin-left:8px"></span>
         </div>
       </div>
       <!-- ============ SETTINGS VIEW (Phase 3) ============ -->
@@ -1218,6 +1219,29 @@ async function loadTrends(){
   chartBox.innerHTML=renderTrendChart(chart);
 }
 
+// ---------- 匯出 CSV（經 authenticated fetch，避免 raw <a> 喺 live mode 漏 auth header 而 403）----------
+async function downloadExport(type){
+  const st=document.getElementById('export-status');
+  st.textContent='匯出中…';
+  try{
+    const headers={};
+    if(SESSION_TOKEN) headers['Authorization']='Bearer '+SESSION_TOKEN;
+    const r=await fetch('/api/export?type='+encodeURIComponent(type)+'&format=csv',{headers});
+    if(!r.ok) throw new Error((await r.text())||('HTTP '+r.status));
+    const blob=await r.blob();
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement('a');
+    a.href=url;
+    a.download=(type==='metrics'?'keyrelay_metrics':'keyrelay_events')+'.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+    URL.revokeObjectURL(url);
+    st.textContent='✓ 已下載';
+  }catch(e){
+    st.textContent='✗ 失敗：'+String(e);
+  }
+  setTimeout(()=>{ if(st) st.textContent=''; }, 4000);
+}
+
 // ---------- 零依賴 SVG 線圖（trends） ----------
 function esc(s){ return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
@@ -1310,6 +1334,9 @@ $('#settings-form').addEventListener('submit',async e=>{
 });
 
 $('#trend-load').addEventListener('click', loadTrends);
+document.querySelectorAll('[data-export]').forEach(b=>{
+  b.addEventListener('click', ()=>downloadExport(b.dataset.export));
+});
 
 $('#search-form').addEventListener('submit',async e=>{
   e.preventDefault();
