@@ -1,7 +1,7 @@
 # KeyRelay 整體開發進度（PROGRESS）
 
 > 最後更新：2026-08-17 ｜ 基準：PRD-API-Dashboard.md（workspace 根目錄）｜ 證據來自實際 code / git，非 summary
-> 當前位置：**Phase 1a / 1b 全完成；Phase 2E（M2M Service Token + Webhook）全完成；Phase 2 全完成（含路由策略 UI / 填滿優先 / 自動掃描擴展 Phase 2.5）；Phase 3 未開**
+> 當前位置：**Phase 1a / 1b 全完成；Phase 2E（M2M Service Token + Webhook）全完成；Phase 2 全完成（含路由策略 UI / 填滿優先 / 自動掃描擴展 Phase 2.5 / per-key priority·weight 編輯 UI）；Phase 3 未開**
 
 圖例：✅ 完成 ｜ 🟡 部分（有基礎未完整）｜ ❌ 未做 ｜ 📋 只係計劃（design doc，未寫 code）
 
@@ -65,13 +65,15 @@
 - **搜尋 `/api/search`** — 補返 Phase 1a 漏項 (main.py:910)
 - **M2M Service Token + Webhook（Phase 2E）** — 見上節
 - **Dashboard 高保真原型** — `static/index.html`（`USE_DEMO=true` 原型 + live `api()` 接線；APP_VERSION 1.5.0）
+- **per-key priority/weight 編輯 UI** — 憑證庫表格即時改優先級/權重（見 §1b 代理多 key 輪流 + §4 已結項）
 
 ---
 
 ## 3. Git / 測試
-- HEAD = `3758f15`「feat: 路由策略全套+持久化+UI / 自動掃描擴展（Phase 2.5）」，已 push `origin/main`
-- **206 tests passed**（`pytest`，受控 env `/Users/sum/.workbuddy/binaries/python/envs/default/bin/python`）
+- HEAD = `8dd794f`「feat: per-key priority/weight 編輯 UI（憑證庫即時改 + PATCH endpoint）」
+- **213 tests passed**（`pytest`，受控 env `/Users/sum/.workbuddy/binaries/python/envs/default/bin/python`）
 - 最近 commits（節選）：
+  - `8dd794f` feat: per-key priority/weight 編輯 UI（憑證庫即時改 + PATCH endpoint）
   - `3758f15` feat: 路由策略全套+持久化+UI / 自動掃描擴展（Phase 2.5）
   - `a49ddc8` feat: 30s 排程健康檢查（Phase 2）
   - `77094fb` Phase 2E: Webhook 端點 + Dashboard Service Token 卡 + PROGRESS 重寫
@@ -84,7 +86,7 @@
   - `5ea3053` Initial commit
 
 ### 工作樹狀態
-- ✅ 乾淨（本輪）：路由策略全套 + FILL/COST + 持久化 + Dashboard UI + 自動掃描擴展（Phase 2.5）+ 新 test（route_policy / agent_scan_discovery）已 commit + push；共 206 tests。
+- ✅ 乾淨（本輪）：per-key priority/weight 編輯 UI（vault 表即時改 + `PATCH /api/vault/{cid}` + `db.set_cred_routing` + `CredReq` 補 pass + `to_health_dict` 補 priority/weight + getState live merge）+ 新 test（cred_routing ×7）已 commit + push；共 213 tests。
 - ⚠️ `.omo/` 已加 `.gitignore`；`.codegraph` symlink 指向 `.omo/`，經 `.git/info/exclude` 忽略，同樣唔入庫。
 
 ---
@@ -92,15 +94,14 @@
 ## 4. 已知 gap / 阻礙
 1. **server 跨 turn 被環境 kill** → live 驗收要同 turn 做 / 開頭先重起（唔影響 code，影響 demo）。
 2. **model-level fallback** 未確認（cross-provider fallback ✅）。
-3. **per-key priority/weight 編輯 UI** 未做（vault view 本輪只持久化欄位，`credentials.priority`/`weight` 已落庫；編輯表單留後續）。
 
 ---
 
 ## 5. 下一步（用戶排嘅順序）
 **Vault → 用量追蹤 → 代理管理 → 擴展 → M2M/Webhook → 趨勢圖/匯出/30s 健康檢查 → 路由 UI / 自動掃描擴展（done）**
-- 已完成：Vault ✅ 用量 ✅ 代理管理（agents）✅ M2M Service Token ✅ Webhook ✅ 趨勢圖 ✅ 匯出 ✅ per-agent 歸因 ✅ 30s 排程健康檢查 ✅ 路由策略 UI ✅ 自動掃描擴展 ✅
+- 已完成：Vault ✅ 用量 ✅ 代理管理（agents）✅ M2M Service Token ✅ Webhook ✅ 趨勢圖 ✅ 匯出 ✅ per-agent 歸因 ✅ 30s 排程健康檢查 ✅ 路由策略 UI ✅ 自動掃描擴展 ✅ per-key priority·weight 編輯 ✅
 - 用戶列嘅 4 項（趨勢圖 / export / 30s / per-agent）：3 項（趨勢圖 / export / per-agent）對返真 code 發現早已實做 + 有 test；得 **30s 排程健康檢查** 係真缺口，本輪補完（commit `a49ddc8`）。
 - 下一步建議：
   1. 路由策略 UI 設定 / 「填滿優先」 / 自動掃描擴展（Phase 2.5）→ ✅ 本輪完成（commit 見 §3）。
   2. Phase 3 比價 / 擷取擴展 → 用戶確認本輪唔做（AskUserQuestion q-1 答「本輪唔做」）。
-  3. 後續可選：per-key priority/weight 編輯 UI；model-level fallback 確認。
+  3. 後續可選：model-level fallback 確認。
