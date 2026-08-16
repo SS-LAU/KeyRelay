@@ -32,6 +32,16 @@ PROXY_DEFAULT_COOLDOWN = 60.0               # s，upstream 無 Retry-After 時�
 COOLDOWN_BY_PROVIDER = {"openai": 60.0, "anthropic": 90.0}
 PROXY_SELECTION_POLICY = "round_robin"      # B1 策略；日後可 config 化
 
+# 排程健康檢查（Phase 2：30s 主動探活，早期發現 dead key）
+HEALTH_CHECK_ENABLED = os.environ.get("KEYRELAY_HEALTH_CHECK_ENABLED", "1") != "0"
+HEALTH_CHECK_INTERVAL = float(os.environ.get("KEYRELAY_HEALTH_CHECK_INTERVAL", "30"))
+# provider → 探活 base url。得 openai / anthropic 有乾淨 chat endpoint + 固定 base。
+# google（generateContent 要 model param，易 false 400）/ custom（無固定 endpoint）跳過。
+HEALTH_CHECK_BASE_URLS = {
+    "openai": OPENAI_BASE_URL,
+    "anthropic": ANTHROPIC_BASE_URL,
+}
+
 # Argon2id 參數（OWASP 參考值）
 ARGON_TIME_COST = 3
 ARGON_MEM_COST = 64 * 1024   # KiB → 64 MiB

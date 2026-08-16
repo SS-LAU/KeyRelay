@@ -6,6 +6,7 @@
   - 閒置自鎖：session 15 分鐘過期
 """
 import time
+import asyncio
 import secrets
 import json
 import hmac
@@ -14,6 +15,7 @@ import httpx
 import datetime as dt
 from typing import Optional
 
+from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, HTTPException, Depends, Query
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import JSONResponse
@@ -36,7 +38,43 @@ if db.is_setup() and db.get_proxy_token_hash() is None:
     _, h = crypto.gen_proxy_token()
     db.set_proxy_token_hash(h)
 
-app = FastAPI(title="KeyRelay 鑰驛")
+# Phase 2：30s 排程健康檢查（background loop）
+_health_task = None
+_last_scheduled_check = 0.0
+
+
+@asynccontextmanager
+async def lifespan(app: "FastAPI"):
+    global _health_task
+    if config.HEALTH_CHECK_ENABLED:
+        _health_task = asyncio.create_task(_health_check_loop())
+    try:
+        yield
+    finally:
+        t = _health_task
+        _health_task = None
+        if t is not None:
+            t.cancel()
+            try:
+                await t
+            except (asyncio.CancelledError, Exception):
+                pass
+
+
+async def _health_check_loop() -> None:
+    """每 HEALTH_CHECK_INTERVAL 秒主動探活全部 key，早期發現 dead key。"""
+    import server.proxy.engine as _engine
+    while True:
+        try:
+            await _engine.POOL.probe_all()
+        except Exception:
+            pass
+        global _last_scheduled_check
+        _last_scheduled_check = time.time()
+        await asyncio.sleep(config.HEALTH_CHECK_INTERVAL)
+
+
+app = FastAPI(title="KeyRelay 鑰驛", lifespan=lifespan)
 
 app.include_router(routes.router)
 
@@ -604,6 +642,8 @@ def api_health(_ctx=Depends(_require_scope("health:read"))):
         "proxy_ready": engine.proxy_ready(),
         "count": len(engine.POOL.health_summary()),
         "keys": engine.POOL.health_summary(),
+        "last_scheduled_check": _last_scheduled_check,
+        "scheduler_running": bool(_health_task and not _health_task.done()),
     }
 
 

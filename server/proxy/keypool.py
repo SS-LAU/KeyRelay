@@ -67,6 +67,9 @@ class Key:
     last_error_at: Optional[float] = None         # 最近一次失敗時間
     failure_count: int = 0
     success_count: int = 0
+    # ---- 排程探活（Phase 2：30s scheduler 寫，唔係 traffic）----
+    last_probe_at: float = 0.0                   # epoch 秒，上次探活時間
+    last_probe_ok: Optional[bool] = None         # None=未探過 / True=reachable / False=dead
 
     # ---------------- derived health（唔 stored，避免 cooldown 過期後 stale）----------------
     def in_cooldown(self, now: float | None = None) -> bool:
@@ -102,6 +105,8 @@ class Key:
             "failure_count": self.failure_count,
             "success_count": self.success_count,
             "last_error": self.last_error,
+            "last_probe_at": self.last_probe_at,
+            "last_probe_ok": self.last_probe_ok,
         }
 
 
@@ -279,6 +284,54 @@ class KeyPool:
     def get_all_keys(self) -> list[Key]:
         """返回所有 key（包括 disabled/cooldown），供 Router 做進階 filtering。"""
         return list(self._keys)
+
+    # ---------------- Phase 2：30s 排程探活 ----------------
+    async def probe_all(self) -> dict:
+        """主動探活：對每個有 secret + 已知 base url 嘅 key 做輕量 health_check。
+
+        設計邊界：
+        - 只寫 last_probe_at / last_probe_ok / last_error（探活態），**唔動** traffic 計數
+          （success_count / failure_count 留畀真 request，避免污染 metrics）。
+        - 無 key / 無 base url → 空操作（唔開 network client）。
+        - 並發探活（asyncio.gather）+ 共用 trust_env=False client（避開 HTTP_PROXY）。
+        - 單個 key 探活失敗唔影響其他 key；caller（scheduler）包整體 try。
+        """
+        from . import provider as P
+        targets = [
+            k for k in self._keys
+            if k.secret and config.HEALTH_CHECK_BASE_URLS.get(k.provider)
+        ]
+        if not targets:
+            return {"probed": 0, "ok": 0, "fail": 0}
+        import httpx
+        _shared = httpx.AsyncClient(timeout=8, verify=True, trust_env=False)
+        async def _probe(k):
+            base = config.HEALTH_CHECK_BASE_URLS[k.provider]
+            try:
+                res = await P.get_adapter(k.provider).health_check(
+                    k.secret, base, client=_shared)
+                return k.id, res.get("status") == "healthy", res
+            except Exception as e:  # 連唔到 / 異常 → dead
+                return k.id, False, {"error": str(e)}
+        try:
+            out = await asyncio.gather(*[_probe(k) for k in targets])
+        finally:
+            await _shared.aclose()
+        now = time.time()
+        ok_n = fail_n = 0
+        for kid, ok, res in out:
+            k = next((x for x in self._keys if x.id == kid), None)
+            if k is None:
+                continue
+            k.last_probe_at = now
+            k.last_probe_ok = ok
+            if ok:
+                ok_n += 1
+            else:
+                fail_n += 1
+                k.last_error = str(res.get("error") or res)[:200]
+                k.last_error_at = now
+        return {"probed": len(targets), "ok": ok_n, "fail": fail_n}
 
 
 def resolve_cooldown_seconds(retry_after: float | None, provider: str) -> float:

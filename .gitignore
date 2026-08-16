@@ -33,3 +33,6 @@ Thumbs.db
 .env
 .env.*
 *.local
+
+# ===== External tool cache (run-continuation session files) =====
+.omo/
