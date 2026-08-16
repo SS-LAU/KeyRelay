@@ -313,6 +313,57 @@ def list_users():
             "SELECT id, username, role, created_at FROM users ORDER BY id").fetchall()]
 
 
+# ---------- Phase 3 擴展：trends + export ----------
+def get_trends(window: str = "24h"):
+    """回傳時間序列統計（依 window 截取 events 表），逐 provider/model 聚合 count。"""
+    import math, time
+    now = time.time()
+    if window == "7d":
+        since = now - 7 * 86400
+    elif window == "30d":
+        since = now - 30 * 86400
+    else:
+        since = now - 86400  # 24h
+    with _conn() as c:
+        rows = c.execute("""
+            SELECT provider, model, status, COUNT(*) as cnt, ts
+            FROM events
+            WHERE ts >= ? AND provider IS NOT NULL
+            GROUP BY provider, model, status
+            ORDER BY ts ASC
+        """, (since,)).fetchall()
+    # 轉成易於繪圖格式：[{provider, model, status, count, ts}, ...]
+    return [dict(r) for r in rows]
+
+
+def export_events(limit: int = 500) -> str:
+    """CSV 匯出 events（metadata only）。"""
+    import io, csv
+    rows = list_events(limit=limit)
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=["id", "ts", "event", "key_id", "provider", "model", "status", "category", "agent_id"])
+    writer.writeheader()
+    for r in rows:
+        writer.writerow({k: r.get(k, "") for k in ["id", "ts", "event", "key_id", "provider", "model", "status", "category", "agent_id"]})
+    return buf.getvalue()
+
+
+def export_metrics() -> str:
+    """CSV 匯出目前 metrics（snapshot）。"""
+    import io, csv
+    try:
+        from server.proxy import metrics as _m
+        snap = _m.metrics.snapshot()
+    except Exception:
+        snap = {}
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=["key", "value"])
+    writer.writeheader()
+    for k, v in snap.items():
+        writer.writerow({"key": k, "value": v})
+    return buf.getvalue()
+
+
 # ---------- Phase 3：events 時間線（bounded ring buffer，metadata only）----------
 def append_event(ts: float, event: str, key_id=None, provider=None, model=None,
                  status=None, category=None, agent_id=None, raw=None):
@@ -320,7 +371,6 @@ def append_event(ts: float, event: str, key_id=None, provider=None, model=None,
     # dynamic columns/values for optional fields
     cols = ["ts", "event"]
     vals = [ts, event]
-    kw = {}
     if key_id is not None:
         cols.append("key_id"); vals.append(key_id)
     if provider is not None:

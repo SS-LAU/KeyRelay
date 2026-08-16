@@ -661,6 +661,26 @@ def api_search(q: str = "", type: str = "all",
  limit=limit, offset=offset)
 
 
+@app.get("/api/trends")
+def api_trends(window: str = "24h", dek: bytes = Depends(_auth)):
+ return {"window": window, "series": db.get_trends(window=window)}
+
+
+@app.get("/api/export")
+def api_export(type: str = "events", format: str = "csv",
+ dek: bytes = Depends(_auth)):
+ if type == "metrics":
+     data = db.export_metrics()
+ elif type == "events":
+     data = db.export_events()
+ else:
+     raise HTTPException(status_code=400, detail="type 要用 events 或 metrics")
+ if format != "csv":
+     raise HTTPException(status_code=400, detail="format 暫時只有 csv")
+ from fastapi.responses import PlainTextResponse
+ return PlainTextResponse(content=data, media_type="text/csv")
+
+
 app.mount("/", StaticFiles(directory=config.STATIC_DIR, html=True), name="static")
 
 

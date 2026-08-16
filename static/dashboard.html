@@ -314,6 +314,9 @@ tr.flash td{animation:flash 1.6s ease}
         <a data-view="settings">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3 1a7 7 0 0 0-2-1.2L14.2 3h-4l-.4 2.4a7 7 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 2 1.2l.4 2.4h4l.4-2.4a7 7 0 0 0 2-1.2l2.3 1 2-3.4-2-1.5c.1-.4.1-.8.1-1.2Z"/></svg>
           設定</a>
+        <a data-view="trends">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M7 16l4-8 4 5 4-9"/></svg>
+          趨勢 / 匯出</a>
       </nav>
       <div class="user-identity">
         <div class="user-avatar" id="sidebar-avatar">A</div>
@@ -452,6 +455,25 @@ tr.flash td{animation:flash 1.6s ease}
         <div id="search-empty"></div>
       </div>
 
+      <!-- ============ TREND / EXPORT VIEW (Phase 3) ============ -->
+      <div id="view-trends" style="display:none">
+        <div class="shead"><h2>趨勢 / 匯出</h2><span class="hint">24h · 7d · 30d</span></div>
+        <div class="fld" style="margin-bottom:12px">
+          <label>時間窗口</label>
+          <select id="trend-window">
+            <option value="24h">24 小時</option>
+            <option value="7d">7 天</option>
+            <option value="30d">30 天</option>
+          </select>
+          <button class="add-btn" id="trend-load" type="button">載入</button>
+        </div>
+        <div class="tablewrap"><table><thead><tr><th>Provider</th><th>Model</th><th>Status</th><th>Count</th><th>Time</th></tr></thead><tbody id="trend-body"></tbody></table></div>
+        <div id="trend-empty"></div>
+        <div style="margin-top:18px">
+          <a class="add-btn" style="display:inline-flex;text-decoration:none;color:inherit" href="/api/export?type=events&format=csv" download>⬇ 匯出 events CSV</a>
+          <a class="add-btn" style="display:inline-flex;text-decoration:none;color:inherit;margin-left:8px" href="/api/export?type=metrics&format=csv" download>⬇ 匯出 metrics CSV</a>
+        </div>
+      </div>
       <!-- ============ SETTINGS VIEW (Phase 3) ============ -->
       <div id="view-settings" style="display:none">
         <div class="shead"><h2>設定</h2><span class="hint">Phase 3 · 本地優先 · 部分選項留待後續</span></div>
@@ -987,6 +1009,23 @@ async function loadSearch(){
     });
   }).catch(()=>{ empty.innerHTML='載入失敗'; });
 }
+
+async function loadTrends(){
+  const window=$('#trend-window').value||'24h';
+  const body=document.getElementById('trend-body');
+  const empty=document.getElementById('trend-empty');
+  body.innerHTML='';
+  empty.innerHTML='載入中…';
+  api('GET','/api/trends',null,{window}).then(r=>{
+    empty.innerHTML='';
+    if(!r.series||r.series.length===0){ empty.innerHTML='冇數據'; return; }
+    r.series.forEach(row=>{
+      const tr=document.createElement('tr');
+      tr.innerHTML='<td>'+(row.provider||'—')+'</td><td>'+(row.model||'—')+'</td><td>'+(row.status||'—')+'</td><td>'+row.cnt+'</td><td>'+(new Date((row.ts||0)*1000).toLocaleString())+'</td>';
+      body.appendChild(tr);
+    });
+  }).catch(()=>{ empty.innerHTML='載入失敗'; });
+}
 async function renderSettings(){
   const status=$('#settings-status'); status.textContent='載入中...';
   try{
@@ -1007,6 +1046,8 @@ $('#settings-form').addEventListener('submit',async e=>{
     status.textContent='已儲存：idle timeout = '+v+' 分鐘';
   }catch(e){ alert('儲存失敗：'+e); }
 });
+
+$('#trend-load').addEventListener('click', loadTrends);
 
 $('#search-form').addEventListener('submit',async e=>{
   e.preventDefault();
@@ -1034,8 +1075,9 @@ function setView(v){
   $('#view-vault').style.display = v==='vault'?'block':'none';
   $('#view-agents').style.display = v==='agents'?'block':'none';
   $('#view-users').style.display = v==='users'?'block':'none';
+  $('#view-trends').style.display = v==='trends'?'block':'none';
   $('#view-settings').style.display = v==='settings'?'block':'none';
-  $('#view-title').textContent = v==='vault'?'憑證庫':v==='agents'?'代理管理':v==='search'?'搜尋':v==='users'?'用戶管理':v==='settings'?'設定':'儀表板';
+  $('#view-title').textContent = v==='vault'?'憑證庫':v==='agents'?'代理管理':v==='search'?'搜尋':v==='users'?'用戶管理':v==='settings'?'設定':v==='trends'?'趨勢 / 匯出':'儀表板';
   $('#view-crumb').textContent = v==='vault'?'只讀預覽 · 跳轉自「需要處理」':v==='agents'?'Phase 1 · 手動新增 + 狀態監控':v==='search'?'跨憑證 / 代理 / 事件':v==='users'?'Phase 2D · 多 user 管理（admin 專用）':v==='settings'?'Phase 3 · 本地設定':'營運概覽 · 本地優先';
   if(v==='agents') loadAgents();
   if(v==='search') loadSearch();
