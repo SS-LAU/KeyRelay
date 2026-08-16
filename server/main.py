@@ -26,6 +26,7 @@ from . import jwt as _jwt
 db.init_db()
 _jwt.load_revoked()  # Phase 2D-2：開機載入 revoked jti 黑名單入記憶體
 db.reload_agent_tokens()  # Phase 2 後段：開機載入 per-agent token map 入記憶體
+db.reload_service_tokens()  # Phase 2E：開機載入 service token map 入記憶體（M2M 長期憑證）
 
 # 若已 setup 但未生成過 proxy token，補生成（plaintext 唔顯示，用家要 Rotate 先攞到）
 if db.is_setup() and db.get_proxy_token_hash() is None:
@@ -77,17 +78,33 @@ async def proxy_guard(request: Request, call_next):
 
 
 # ---------------- 防護 ----------------
+def _bearer_token(request: Request) -> str:
+    """由 Authorization: Bearer / x-api-key 抽 token（同 proxy_guard 一致，兩個 header 等價）。"""
+    auth = request.headers.get("authorization", "")
+    if auth.lower().startswith("bearer "):
+        return auth[len("Bearer "):].strip()
+    return (request.headers.get("x-api-key", "") or "").strip()
+
+
 @app.middleware("http")
 async def origin_guard(request: Request, call_next):
     if request.url.path.startswith("/api"):
         origin = request.headers.get("origin")
         if origin != config.EXPECTED_ORIGIN:
-            return JSONResponse(status_code=403, content={"error": "origin 唔啱（懷疑 DNS rebinding / 跨站）"})
+            # Phase 2E M2M 豁免：service token 客戶端（ToolJet / WorkBuddy / curl）唔經瀏覽器，
+            # 根本冇 Origin header，硬檢會一律 403。只放行「hash 對得上嘅有效 service token」，
+            # 唔可以純因為「有 Authorization header」就放行（否則等同拆咗 DNS rebinding 防線）。
+            if db.resolve_service_token(_bearer_token(request)) is None:
+                return JSONResponse(status_code=403, content={"error": "origin 唔啱（懷疑 DNS rebinding / 跨站）"})
     return await call_next(request)
 
 
 def _auth(request: Request) -> bytes:
-    """驗證 JWT（Phase 2D-1），返 DEK（bytes）。身份放 request.state.uid / request.state.role。"""
+    """驗證人類 JWT（Phase 2D-1），返 DEK（bytes）。身份放 request.state.uid / request.state.role。
+
+    **人類專用**：service token 唔會經呢度，所以所有仍然用 Depends(_auth) 嘅寫入 / 解密端點
+    天然只准人類（有 15 分鐘閒置自鎖保護）。M2M 只可以行 _require_scope 授權嘅端點。
+    """
     auth = request.headers.get("authorization", "")
     token = auth[len("Bearer "):] if auth.lower().startswith("bearer ") else ""
     if not token:
@@ -103,6 +120,8 @@ def _auth(request: Request) -> bytes:
     request.state.uid = claims["sub"]
     request.state.role = claims.get("role", "viewer")
     request.state.jti = claims.get("jti")
+    # 人類角色 → scope 映射（admin 全開、viewer 只讀），令 _require_scope 對人類同機器一致
+    request.state.scopes = set(db.ADMIN_SCOPES) if request.state.role == "admin" else set(db.READONLY_SCOPES)
     return UNLOCKED["dek"]
 
 
@@ -111,6 +130,40 @@ def _require_admin(request: Request) -> bytes:
     if request.state.role != "admin":
         raise HTTPException(status_code=403, detail="需要 admin 權限")
     return dek
+
+
+def _require_scope(*required: str, human_admin: bool = False):
+    """Dependency factory：人類 JWT 或 service token 皆可，但必須齊 required scope。
+
+    service token 分支**唔會**因為 vault 上鎖而 401（回傳 dek 可以係 None），
+    所以掛咗 _require_scope 嘅端點必須自己唔用 dek（純讀 metadata / 統計）。
+    human_admin=True 時，人類分支仍然要 admin（保持原有 _require_admin 行為唔放鬆）。
+    """
+    need = set(required)
+
+    def dep(request: Request):
+        token = _bearer_token(request) or (request.headers.get("X-Session-Token", "") or "").strip()
+        info = db.resolve_service_token(token) if token else None
+        if info is not None:
+            request.state.uid = None
+            request.state.role = "service"
+            request.state.service_token_id = info["id"]
+            request.state.integration = info["integration"]
+            request.state.scopes = set(info["scopes"])
+            missing = need - request.state.scopes
+            if missing:
+                raise HTTPException(status_code=403, detail=f"service token 缺 scope：{sorted(missing)}")
+            db.touch_service_token(info["id"])
+            return UNLOCKED["dek"]  # 可能係 None（閒置自鎖中）——讀取端點唔用 dek，所以照行
+        dek = _auth(request)
+        if human_admin and request.state.role != "admin":
+            raise HTTPException(status_code=403, detail="需要 admin 權限")
+        missing = need - set(getattr(request.state, "scopes", set()))
+        if missing:
+            raise HTTPException(status_code=403, detail=f"權限不足，缺 scope：{sorted(missing)}")
+        return dek
+
+    return dep
 
 
 # ---------------- 請求體 ----------------
@@ -251,7 +304,8 @@ def api_settings_update(req: SettingUpdateReq, _admin=Depends(_require_admin)):
 
 
 @app.get("/api/users")
-def api_users_list(_admin=Depends(_require_admin)):
+def api_users_list(_ctx=Depends(_require_scope("users:read", human_admin=True))):
+    # 人類仍然要 admin（同以前一樣）；service token 要有 users:read
     return {"users": db.list_users()}
 
 
@@ -277,6 +331,84 @@ def api_users_delete(uid: int, _admin=Depends(_require_admin)):
         raise HTTPException(status_code=400, detail="最後一個 user 唔可以刪")
     db.delete_user(uid)
     db.set_revoked_epoch("user", uid)  # Phase 2D-2：廢咗 user 嘅所有 token
+    return {"ok": True}
+
+
+# ---------------- Service Token（Phase 2E：M2M 長期憑證）----------------
+# 全部管理端點都係 admin + 人類專用（_require_admin）——service token 唔可以自我發卡 / 自我升權。
+class ServiceTokenReq(BaseModel):
+    name: str = ""
+    integration: str = "custom"      # tooljet / workbuddy / custom
+    scopes: Optional[list] = None    # None → 跟 integration 預設最小權限
+    expiry: str = ""                 # 空 = 永不過期；否則 YYYY-MM-DD
+
+
+class ServiceTokenPatchReq(BaseModel):
+    name: Optional[str] = None
+    scopes: Optional[list] = None
+    active: Optional[bool] = None
+    expiry: Optional[str] = None
+
+
+@app.get("/api/service-tokens/scopes")
+def api_service_token_scopes(_admin=Depends(_require_admin)):
+    """可授權 scope 白名單 + 每個 integration 嘅預設最小權限（畀 UI 用）。
+    必須註冊喺 /api/service-tokens/{sid} 之前，否則 'scopes' 會當 int 路徑參數 → 422。"""
+    return {"scopes": sorted(db.SCOPES), "presets": db.INTEGRATION_SCOPES}
+
+
+@app.post("/api/service-tokens")
+def api_service_token_create(req: ServiceTokenReq, _admin=Depends(_require_admin)):
+    """新增 service token。plaintext 只此一次回傳，之後只剩 sha256 hash。"""
+    integration = (req.integration or "custom").strip().lower()
+    if req.scopes is not None:
+        bad = [s for s in req.scopes if s not in db.SCOPES]
+        if bad:
+            raise HTTPException(status_code=400, detail=f"unknown scope：{bad}")
+    plaintext, sid = db.create_service_token(req.name, integration, req.scopes, req.expiry or "")
+    row = db.get_service_token(sid)
+    return {"token": plaintext, "warning": "plaintext 只顯示一次，請即刻抄走", **row}
+
+
+@app.get("/api/service-tokens")
+def api_service_token_list(_admin=Depends(_require_admin)):
+    return {"service_tokens": db.list_service_tokens()}
+
+
+@app.get("/api/service-tokens/{sid}")
+def api_service_token_get(sid: int, _admin=Depends(_require_admin)):
+    row = db.get_service_token(sid)
+    if not row:
+        raise HTTPException(status_code=404, detail="service token 唔存在")
+    return row
+
+
+@app.patch("/api/service-tokens/{sid}")
+def api_service_token_patch(sid: int, req: ServiceTokenPatchReq, _admin=Depends(_require_admin)):
+    if req.scopes is not None:
+        bad = [s for s in req.scopes if s not in db.SCOPES]
+        if bad:
+            raise HTTPException(status_code=400, detail=f"unknown scope：{bad}")
+    row = db.update_service_token(
+        sid, name=req.name, scopes=req.scopes, active=req.active, expiry=req.expiry
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail="service token 唔存在")
+    return row
+
+
+@app.post("/api/service-tokens/{sid}/revoke")
+def api_service_token_revoke(sid: int, _admin=Depends(_require_admin)):
+    """軟撤銷：即時失效，保留審計紀錄（use_count / last_used）。"""
+    if not db.revoke_service_token(sid):
+        raise HTTPException(status_code=404, detail="service token 唔存在")
+    return {"ok": True, "id": sid, "active": False}
+
+
+@app.delete("/api/service-tokens/{sid}")
+def api_service_token_delete(sid: int, _admin=Depends(_require_admin)):
+    if not db.delete_service_token(sid):
+        raise HTTPException(status_code=404, detail="service token 唔存在")
     return {"ok": True}
 
 
@@ -339,12 +471,12 @@ def api_proxy_token_rotate(dek: bytes = Depends(_auth)):
 
 
 @app.get("/api/dashboard")
-def api_dashboard(dek: bytes = Depends(_auth)):
+def api_dashboard(_ctx=Depends(_require_scope("dashboard:read"))):
     return {"total": db.stats_total(), "expiring": db.stats_expiring(30)}
 
 
 @app.get("/api/health")
-def api_health(dek: bytes = Depends(_auth)):
+def api_health(_ctx=Depends(_require_scope("health:read"))):
     # B3 Health snapshot（observability / E2E 觀察）。內部態用 HealthState enum，唔用 emoji。
     return {
         "proxy_ready": engine.proxy_ready(),
@@ -354,7 +486,7 @@ def api_health(dek: bytes = Depends(_auth)):
 
 
 @app.get("/api/metrics")
-def api_metrics(dek: bytes = Depends(_auth)):
+def api_metrics(_ctx=Depends(_require_scope("metrics:read"))):
     # C1 Metrics snapshot（observability / dashboard data source）
     snap = engine.proxy_metrics()
     # Phase 2C-2：附 budget 狀態
@@ -363,7 +495,7 @@ def api_metrics(dek: bytes = Depends(_auth)):
 
 
 @app.get("/api/budget")
-def api_budget(dek: bytes = Depends(_auth)):
+def api_budget(_ctx=Depends(_require_scope("budget:read"))):
     # 合併 key 名（POOL）畀前端顯示
     name_by_id = {k.id: k.name for k in engine.POOL.get_all_keys()}
     state = _budget.tracker.state()
@@ -532,7 +664,7 @@ def _probe_agent(a: dict) -> dict:
 
 
 @app.get("/api/agents")
-def api_agents_list(dek: bytes = Depends(_auth)):
+def api_agents_list(_ctx=Depends(_require_scope("agents:read"))):
     agents = db.list_agents()
     for a in agents:
         a["status"] = _effective_status(a)

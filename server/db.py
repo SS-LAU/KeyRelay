@@ -103,6 +103,28 @@ def init_db():
         )
         # Phase 2 後段：per-agent token（只存 hash；plaintext 只顯一次）
         _add_col(c, "agents", "token_hash", "TEXT")
+        # Phase 2E：Service Token（M2M 長期憑證）——非人類、可撤銷、豁免 15 分鐘閒置自鎖。
+        # 只存 sha256 hash；plaintext 只顯一次；權限用 scopes(JSON array) 做最小授權。
+        c.execute(
+            """CREATE TABLE IF NOT EXISTS service_tokens (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                integration TEXT NOT NULL DEFAULT 'custom',
+                token_hash TEXT NOT NULL,
+                prefix TEXT NOT NULL DEFAULT '',
+                scopes TEXT NOT NULL DEFAULT '[]',
+                active INTEGER NOT NULL DEFAULT 1,
+                expiry TEXT NOT NULL DEFAULT '',
+                last_used TEXT,
+                use_count INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )"""
+        )
+        c.execute(
+            "CREATE INDEX IF NOT EXISTS idx_service_tokens_hash ON service_tokens(token_hash)"
+        )
+
 
 def _add_col(c, table, col, definition):
     cols = [r["name"] for r in c.execute(f"PRAGMA table_info({table})").fetchall()]
@@ -768,6 +790,247 @@ def resolve_agent_token(plaintext: str) -> Optional[int]:
         if hmac.compare_digest(stored, h):
             return aid
     return None
+
+
+# ---------- Service Token（Phase 2E：M2M 長期憑證）----------
+# 第三種憑證類型，同人類 JWT / per-agent proxy token 各自獨立：
+#   人類 JWT        → 有 15 分鐘閒置自鎖，會攞到 DEK（可解密 secret）
+#   per-agent token → 只行 /v1/* proxy，用嚟歸因
+#   service token   → 只行 /api 讀取類 + webhook，**永不攞 DEK**，所以豁免 idle-lock
+# 安全契約沿用 proxy_token micro-contract #1：32-byte CSPRNG、只存 sha256、constant-time 比較。
+
+# 全部可授權 scope（白名單，唔在名單內嘅 scope 一律拒收）
+SCOPES: set = {
+    "health:read",
+    "metrics:read",
+    "dashboard:read",
+    "budget:read",
+    "agents:read",
+    "users:read",
+    "webhook:send",
+    "webhook:receive",
+}
+
+# 人類角色映射（admin 全開；viewer 只讀）
+ADMIN_SCOPES: set = set(SCOPES)
+READONLY_SCOPES: set = {
+    "health:read",
+    "metrics:read",
+    "dashboard:read",
+    "budget:read",
+    "agents:read",
+    "users:read",
+}
+
+# 每個 integration 一條 token + 最小權限（用戶 2026-08-14 確認）
+INTEGRATION_SCOPES: dict = {
+    # ToolJet：純讀，畀 Agent 面板 / 報表用；唔可以改 vault / users / agent 設定
+    "tooljet": [
+        "health:read",
+        "metrics:read",
+        "dashboard:read",
+        "budget:read",
+        "agents:read",
+        "users:read",
+    ],
+    # WorkBuddy：讀 + webhook 收發
+    "workbuddy": [
+        "health:read",
+        "metrics:read",
+        "dashboard:read",
+        "agents:read",
+        "webhook:send",
+        "webhook:receive",
+    ],
+    # 自訂：預設淨係 health:read，要開權限就顯式傳 scopes
+    "custom": ["health:read"],
+}
+
+# in-memory 快取：sha256_hex -> {id, name, integration, scopes(set), expiry}
+# 開機 + 每次 create/update/revoke/delete 後 reload，避免每個 request 掃 DB。
+_SERVICE_TOKENS: dict = {}
+
+
+def normalize_scopes(scopes, integration: str = "custom") -> list:
+    """過濾非法 scope；空 / None 就跟 integration 預設。回傳排序好嘅 list。"""
+    if scopes is None:
+        scopes = INTEGRATION_SCOPES.get(integration, INTEGRATION_SCOPES["custom"])
+    if isinstance(scopes, str):
+        scopes = [s.strip() for s in scopes.split(",")]
+    clean = {s for s in scopes if s in SCOPES}
+    if not clean:
+        clean = set(INTEGRATION_SCOPES.get(integration, INTEGRATION_SCOPES["custom"]))
+    return sorted(clean)
+
+
+def _svc_expired(expiry: str) -> bool:
+    """expiry 空 = 永不過期；否則 YYYY-MM-DD，過咗當日就失效。"""
+    if not expiry:
+        return False
+    try:
+        return dt.date.fromisoformat(expiry[:10]) < dt.date.today()
+    except Exception:
+        return False
+
+
+def reload_service_tokens():
+    """掹返 active service_tokens 入記憶體 map（開機 + 任何寫入後呼叫）。"""
+    global _SERVICE_TOKENS
+    fresh = {}
+    with _conn() as c:
+        rows = c.execute(
+            "SELECT id, name, integration, token_hash, scopes, expiry "
+            "FROM service_tokens WHERE active=1 AND token_hash <> ''"
+        ).fetchall()
+    for r in rows:
+        if _svc_expired(r["expiry"] or ""):
+            continue
+        try:
+            scopes = set(json.loads(r["scopes"] or "[]"))
+        except Exception:
+            scopes = set()
+        fresh[r["token_hash"]] = {
+            "id": r["id"],
+            "name": r["name"],
+            "integration": r["integration"],
+            "scopes": scopes,
+            "expiry": r["expiry"] or "",
+        }
+    _SERVICE_TOKENS = fresh
+
+
+def create_service_token(name: str, integration: str = "custom",
+                         scopes=None, expiry: str = "") -> tuple[str, int]:
+    """新增一條 service token。回傳 (plaintext, id)；plaintext 只此一次，之後只剩 hash。"""
+    name = (name or "").strip() or f"{integration}-token"
+    integration = (integration or "custom").strip().lower()
+    scope_list = normalize_scopes(scopes, integration)
+    plaintext, h = crypto.gen_proxy_token()
+    now = dt.datetime.now(dt.timezone.utc).isoformat()
+    with _conn() as c:
+        cur = c.execute(
+            "INSERT INTO service_tokens(name, integration, token_hash, prefix, scopes, "
+            "active, expiry, use_count, created_at, updated_at) "
+            "VALUES(?,?,?,?,?,1,?,0,?,?)",
+            (name, integration, h, plaintext[:8], json.dumps(scope_list),
+             expiry or "", now, now),
+        )
+        sid = cur.lastrowid
+    reload_service_tokens()
+    return plaintext, sid
+
+
+def list_service_tokens() -> list:
+    """列表（永遠唔會回 token_hash / plaintext）。"""
+    with _conn() as c:
+        rows = c.execute(
+            "SELECT id, name, integration, prefix, scopes, active, expiry, "
+            "last_used, use_count, created_at, updated_at "
+            "FROM service_tokens ORDER BY id DESC"
+        ).fetchall()
+    out = []
+    for r in rows:
+        d = dict(r)
+        try:
+            d["scopes"] = json.loads(d.get("scopes") or "[]")
+        except Exception:
+            d["scopes"] = []
+        d["active"] = bool(d["active"])
+        d["expired"] = _svc_expired(d.get("expiry") or "")
+        out.append(d)
+    return out
+
+
+def get_service_token(sid: int) -> Optional[dict]:
+    with _conn() as c:
+        r = c.execute(
+            "SELECT id, name, integration, prefix, scopes, active, expiry, "
+            "last_used, use_count, created_at, updated_at FROM service_tokens WHERE id=?",
+            (sid,),
+        ).fetchone()
+    if not r:
+        return None
+    d = dict(r)
+    try:
+        d["scopes"] = json.loads(d.get("scopes") or "[]")
+    except Exception:
+        d["scopes"] = []
+    d["active"] = bool(d["active"])
+    d["expired"] = _svc_expired(d.get("expiry") or "")
+    return d
+
+
+def update_service_token(sid: int, **fields) -> Optional[dict]:
+    """可改 name / scopes / active / expiry。改唔到 token 本體（要換就 delete + create）。"""
+    allowed = {"name", "scopes", "active", "expiry"}
+    fields = {k: v for k, v in fields.items() if k in allowed and v is not None}
+    if not fields:
+        return get_service_token(sid)
+    cur = get_service_token(sid)
+    if not cur:
+        return None
+    if "scopes" in fields:
+        fields["scopes"] = json.dumps(normalize_scopes(fields["scopes"], cur["integration"]))
+    if "active" in fields:
+        fields["active"] = 1 if fields["active"] else 0
+    sets = ", ".join(f"{k}=?" for k in fields)
+    with _conn() as c:
+        c.execute(
+            f"UPDATE service_tokens SET {sets}, updated_at=? WHERE id=?",
+            tuple(fields.values()) + (dt.datetime.now(dt.timezone.utc).isoformat(), sid),
+        )
+    reload_service_tokens()
+    return get_service_token(sid)
+
+
+def revoke_service_token(sid: int) -> bool:
+    """軟撤銷：active=0，即時失效但保留審計紀錄。"""
+    with _conn() as c:
+        cur = c.execute(
+            "UPDATE service_tokens SET active=0, updated_at=? WHERE id=?",
+            (dt.datetime.now(dt.timezone.utc).isoformat(), sid),
+        )
+        changed = cur.rowcount > 0
+    reload_service_tokens()
+    return changed
+
+
+def delete_service_token(sid: int) -> bool:
+    """硬刪除（連紀錄一齊清）。"""
+    with _conn() as c:
+        cur = c.execute("DELETE FROM service_tokens WHERE id=?", (sid,))
+        changed = cur.rowcount > 0
+    reload_service_tokens()
+    return changed
+
+
+def resolve_service_token(plaintext: str) -> Optional[dict]:
+    """sha256(plaintext) 對快取 map constant-time 比對。
+    命中返 {id, name, integration, scopes(set)}；畸形 / 撤銷 / 過期一律 None。"""
+    if not plaintext:
+        return None
+    try:
+        h = crypto.hash_proxy_token(plaintext)
+    except Exception:
+        return None
+    for stored, info in _SERVICE_TOKENS.items():
+        if hmac.compare_digest(stored, h):
+            if _svc_expired(info.get("expiry") or ""):
+                return None
+            return dict(info)
+    return None
+
+
+def touch_service_token(sid: int):
+    """記錄最後使用時間 + 累計次數（best-effort，唔應該因為統計失敗而阻塞請求）。"""
+    try:
+        with _conn() as c:
+            c.execute(
+                "UPDATE service_tokens SET last_used=?, use_count=use_count+1 WHERE id=?",
+                (dt.datetime.now(dt.timezone.utc).isoformat(), sid),
+            )
+    except Exception:
+        pass
 
 
 # ---------- 統計 ----------
