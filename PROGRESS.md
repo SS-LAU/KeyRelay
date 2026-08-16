@@ -34,7 +34,7 @@
 | 路由策略（load balance / 填滿優先） | ✅ | `db.meta_get/set("selection_policy")` 持久化 + `GET/PATCH /api/settings` + Dashboard `#view-settings` 下拉（6 選項）；`engine.set_selection_policy()` 即時套用 + `EFFECTIVE_POLICY` 全局；`router.policy` 真正控制 `select_model_and_key()` |
 | Fallback 模型（virtual→real） | ✅ | virtual→real alias 解析（gpt-4→gpt-4o 同 provider，resolved_from 供 observability）；cross-provider fallback ✅；test_model_alias_fallback ×7 |
 | 趨勢圖 | ✅ | `/api/trends` + `db.get_trends()` 讀 `events` 表按 provider 時間分桶（test_trends_export.py） |
-| 匯出 | ✅ | `/api/export` 支援 events / metrics CSV（test_trends_export.py） |
+| 匯出 | ✅ | `/api/export` 支援 events / metrics CSV（test_trends_export.py）；**live mode export 掣原本係 raw `<a>` 漏 auth header 會 403** → 改做 `data-export` 掣 + `downloadExport()` 帶 `SESSION_TOKEN` fetch + blob 落檔（commit 見 §3） |
 | 自動掃描（Phase 2.5） | ✅ | 後台 `_agent_scan_loop()`（config.AGENT_SCAN_INTERVAL 預設 60s）週期探活；`run_agent_scan_once()` 探活→`/v1/models` 發現→寫 `agents.discovered_models`/`status`/`last_seen`；`/api/health` 加 `last_agent_scan`/`agent_scanner_running`；Dashboard 代理表加「發現模型」欄 |
 | 健康檢查（排程） | ✅ | FastAPI lifespan 起 30s loop → `keypool.probe_all()` 主動探活（trust_env=False 共用 client）；`/api/health` 加 `last_scheduled_check`/`scheduler_running` |
 
@@ -70,9 +70,10 @@
 ---
 
 ## 3. Git / 測試
-- HEAD = `45e6d5d`「feat: model-level (virtual→real) fallback — alias 解析同 provider」
-- **220 tests passed**（`pytest`，受控 env `/Users/sum/.workbuddy/binaries/python/envs/default/bin/python`）
+- HEAD = `aaa3f1d`「fix: live mode export 掣改 authenticated fetch（避 403）」
+- **221 tests passed**（`pytest`，受控 env `/Users/sum/.workbuddy/binaries/python/envs/default/bin/python`）
 - 最近 commits（節選）：
+  - `aaa3f1d` fix: live mode export 掣改 authenticated fetch（避 403）
   - `45e6d5d` feat: model-level (virtual→real) fallback — alias 解析同 provider
   - `8dd794f` feat: per-key priority/weight 編輯 UI（憑證庫即時改 + PATCH endpoint）
   - `3758f15` feat: 路由策略全套+持久化+UI / 自動掃描擴展（Phase 2.5）
