@@ -1224,7 +1224,7 @@ async function downloadExport(type){
   const st=document.getElementById('export-status');
   st.textContent='匯出中…';
   try{
-    const headers={};
+    const headers={'Origin':'http://127.0.0.1:18317'};
     if(SESSION_TOKEN) headers['Authorization']='Bearer '+SESSION_TOKEN;
     const r=await fetch('/api/export?type='+encodeURIComponent(type)+'&format=csv',{headers});
     if(!r.ok) throw new Error((await r.text())||('HTTP '+r.status));

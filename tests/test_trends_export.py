@@ -130,3 +130,5 @@ def test_export_buttons_use_authed_fetch_not_raw_anchor():
     assert 'data-export="metrics"' in html
     assert "function downloadExport" in html
     assert "Bearer '+SESSION_TOKEN" in html
+    # downloadExport 必須帶 Origin header（同 api() 一致），否則 origin_guard 403
+    assert "Origin':'http://127.0.0.1:18317" in html

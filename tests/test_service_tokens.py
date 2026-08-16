@@ -257,3 +257,21 @@ def test_origin_guard_still_blocks_unknown_token(client):
     assert r.status_code == 403
     r2 = client.get("/api/metrics", headers={"Origin": "http://evil.example"})
     assert r2.status_code == 403
+
+
+def test_origin_guard_allows_valid_human_jwt_with_foreign_origin(client):
+    """人類 JWT 豁免（修 export 403 嘅根因）：真人登入後用 localhost / preview proxy
+    呢類唔同 Origin 匯出 metrics，唔可以 403。auth 係 header-based（唔落 cookie），
+    跨站攻擊者冇法自動附上受害者 token，所以放行安全。
+
+    對照：錯 Origin + 唔帶有效 token 仍然 403（見 test_origin_guard_still_blocks_unknown_token）。
+    """
+    s = _setup(client)
+    human_jwt = s["session"]  # 真人 JWT（admin，已解鎖 vault）
+    # 模擬瀏覽器 Origin 唔等於 EXPECTED_ORIGIN（localhost / preview proxy / 唔同 port）
+    hdr = {"Authorization": f"Bearer {human_jwt}", "Origin": "http://localhost:3000"}
+    r = client.get("/api/export?type=metrics&format=csv", headers=hdr)
+    # 唔係 origin 403；vault 已解鎖，預期直接通到 200（csv 落碟）
+    assert r.status_code != 403, r.text
+    assert r.status_code == 200, r.text
+    assert r.headers.get("content-type", "").startswith("text/csv")

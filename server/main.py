@@ -145,15 +145,44 @@ def _bearer_token(request: Request) -> str:
     return (request.headers.get("x-api-key", "") or "").strip()
 
 
+def _valid_human_jwt(token: str) -> bool:
+    """只驗 JWT 簽名 + 過期 + revoke（唔查 vault 解鎖——解鎖係應用層職責）。
+
+    用喺 origin_guard 豁免：人類 token 係 header-based（唔落 cookie），跨站攻擊者冇法
+    自動附上受害者 token，所以即使瀏覽器 Origin 唔等於 EXPECTED_ORIGIN（localhost /
+    preview proxy / 唔同 port）都唔使 403，避免誤殺真人匯出。
+
+    必須有 sub + role 先知係人類 token（service token 係 opaque 字串，過 verify 會 raise，
+    返 False，唔會被當成人類 JWT 放過）。
+    """
+    if not token:
+        return False
+    try:
+        claims = _jwt.verify(token, _jwt.get_secret())
+    except Exception:
+        return False
+    return bool(claims.get("sub")) and bool(claims.get("role"))
+
+
 @app.middleware("http")
 async def origin_guard(request: Request, call_next):
     if request.url.path.startswith("/api"):
         origin = request.headers.get("origin")
         if origin != config.EXPECTED_ORIGIN:
-            # Phase 2E M2M 豁免：service token 客戶端（ToolJet / WorkBuddy / curl）唔經瀏覽器，
-            # 根本冇 Origin header，硬檢會一律 403。只放行「hash 對得上嘅有效 service token」，
-            # 唔可以純因為「有 Authorization header」就放行（否則等同拆咗 DNS rebinding 防線）。
-            if db.resolve_service_token(_bearer_token(request)) is None:
+            # 兩類客戶端豁免 origin 硬檢：
+            #  1) Phase 2E M2M service token（ToolJet / WorkBuddy / curl）：唔經瀏覽器，
+            #     根本冇 Origin header，硬檢會一律 403。只放行「hash 對得上嘅有效 service token」，
+            #     唔可以純因為「有 Authorization header」就放行（否則等同拆咗 DNS rebinding 防線）。
+            #  2) Phase 2D 人類 JWT：auth 係 header-based（唔落 cookie），跨站攻擊者冇法自動附上
+            #     受害者 token，所以即使瀏覽器 Origin 唔等於 EXPECTED_ORIGIN（localhost / preview
+            #     proxy / 唔同 port）都唔使 403，避免誤殺真人匯出（例如 metrics CSV 匯出）。
+            #     只驗簽名+過期+revoke，唔查 vault 解鎖（解鎖由下游 _auth 把關）。
+            token = _bearer_token(request)
+            if db.resolve_service_token(token) is not None:
+                pass  # M2M 豁免
+            elif _valid_human_jwt(token):
+                pass  # 人類 JWT 豁免
+            else:
                 return JSONResponse(status_code=403, content={"error": "origin 唔啱（懷疑 DNS rebinding / 跨站）"})
     return await call_next(request)
 
