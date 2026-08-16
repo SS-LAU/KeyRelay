@@ -521,6 +521,8 @@ tr.flash td{animation:flash 1.6s ease}
    ========================================================================= */
 const USE_DEMO = true;
 const APP_VERSION = '1.4.0';  /* UI 版本控制：每次重大 UI 更新遞增，顯示於 footer */
+/* 立即標記 JS 已開始執行（幫助診斷「所有掣冇反應」問題） */
+try{ (document.getElementById('app-version')||{}).textContent='loading v'+APP_VERSION; }catch(e){}
 /* Auth state */
 let SESSION_TOKEN = null;      // JWT session token (in-memory)
 let CURRENT_USER = null;       // {id, username, role}
@@ -1325,8 +1327,9 @@ $('#lock-btn').addEventListener('click', async ()=>{
   showLoginModal();
 });
 $('#refresh-btn').addEventListener('click',load);
-load();
-setInterval(load, 30000);  // 30s 健康檢查：週期刷新健康 / 指標 / 額度（live 模式即時反映 upstream 狀態）
+/* 頂層 error boundary：確保就算 load() crash 都唔會拖死頁面 */
+try{ load(); }catch(e){ console.error('[KR] load() crash:',e); document.body.insertAdjacentHTML('afterbegin','<div style="position:fixed;top:0;left:0;right:0;background:#c53030;color:#fff;padding:8px 14px;font:13px/1.4 system-ui;z-index:99999">⚠ KeyRelay JS error: '+String(e).replace(/</g,'\\&lt;')+' <small style="opacity:.6">(Console 有詳情)</small></div>'); }
+setInterval(function(){ try{ load(); }catch(e){ console.error('[KR] interval load crash:',e); } }, 30000);
 </script>
 <!-- Token 明文彈窗：rotate 後只顯一次 -->
 <div id="token-modal" class="modal" hidden>
