@@ -1,7 +1,8 @@
 # KeyRelay 整體開發進度（PROGRESS）
 
 > 最後更新：2026-08-17 ｜ 基準：PRD-API-Dashboard.md（workspace 根目錄）｜ 證據來自實際 code / git，非 summary
-> 當前位置：**Phase 1a / 1b 全完成；Phase 2E（M2M Service Token + Webhook）全完成；Phase 2 全完成（含路由策略 UI / 填滿優先 / 自動掃描擴展 Phase 2.5 / per-key priority·weight 編輯 UI）；Phase 3 未開**
+> HEAD：`2d12bc7`（fix origin-guard 豁免人類 JWT，根治 live 匯出 403）｜ Tests：**222 passed**
+> 當前位置：**Phase 1a / 1b 全完成；Phase 2E（M2M Service Token + Webhook）全完成；Phase 2 全完成（含路由策略 UI / 填滿優先 / 自動掃描擴展 Phase 2.5 / per-key priority·weight 編輯 UI / model-level virtual→real alias fallback）；Phase 3 未開**
 
 圖例：✅ 完成 ｜ 🟡 部分（有基礎未完整）｜ ❌ 未做 ｜ 📋 只係計劃（design doc，未寫 code）
 
@@ -96,6 +97,7 @@
 ## 4. 已知 gap / 阻礙
 1. **server 跨 turn 被環境 kill** → live 驗收要同 turn 做 / 開頭先重起（唔影響 code，影響 demo）。
 2. ~~**model-level fallback** 未確認（cross-provider fallback ✅）~~ → ✅ 已落地（virtual→real alias 解析，commit `45e6d5d`；跨 provider fallback 早已 ✅）。
+3. ~~**live 匯出 metrics CSV 403（origin 唔啱）**~~ → ✅ 已根治（commit `2d12bc7`）。根因：`origin_guard` 只豁免 service token，唔豁免人類 JWT；真人經 localhost / preview proxy 存取時瀏覽器 Origin ≠ EXPECTED_ORIGIN → 一律 403。修法：origin 唔夾時額外豁免「簽名+過期+revoke 有效嘅人類 JWT」（auth 係 header-based，跨站冇法自動附 token，安全）。前端 `downloadExport()` 手動 `Origin` header 係 dead code（瀏覽器禁止手動設 Origin），真正靠 server 豁免。
 
 ---
 
