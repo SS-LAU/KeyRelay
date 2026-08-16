@@ -65,7 +65,28 @@ def refresh_pool(dek: bytes):
     POOL.load(keys)
     STATE["pool_loaded"] = True
     # Phase 2A: initialize smart router
-    _router.init_router(POOL)
+    r = _router.init_router(POOL)
+    _apply_selection_policy(r)
+
+
+def _apply_selection_policy(rtr):
+    """由 meta 讀 selection_policy 並同步去 Router + EFFECTIVE_POLICY。"""
+    global EFFECTIVE_POLICY
+    from .. import db
+    p = SelectionPolicy.from_str(db.meta_get("selection_policy"))
+    EFFECTIVE_POLICY = p
+    if rtr is not None:
+        rtr.policy = p
+
+
+def set_selection_policy(policy_str: str):
+    """runtime 切換路由策略（/api/settings PATCH 呼叫）。"""
+    global EFFECTIVE_POLICY
+    p = SelectionPolicy.from_str(policy_str)
+    EFFECTIVE_POLICY = p
+    r = _router.get_router()
+    if r is not None:
+        r.policy = p
 
 
 def set_unlocked():
@@ -99,6 +120,7 @@ def proxy_metrics() -> dict:
 #   RetryController         → per-request budget / stream 標記（唔知 selection 點做）
 # engine 只負責將三者串起嚟，唔偷步將 failover logic 塞入 KeyPool / Provider。
 SELECTION_POLICY = SelectionPolicy.ROUND_ROBIN
+EFFECTIVE_POLICY = SelectionPolicy.ROUND_ROBIN   # runtime 實際生效嘅策略（由 meta / PATCH 更新）
 
 
 def _rid() -> str:
@@ -327,7 +349,7 @@ async def handle(provider: str, incoming_body: dict, client: httpx.AsyncClient |
         out_adapter = P.get_adapter(selected_provider)
 
         _log("key_selected", key_id=key.id, key_name=key.name, provider=selected_provider,
-             model=selected_model, policy=SELECTION_POLICY.value, attempt=controller.attempt,
+             model=selected_model, policy=(rtr.policy.value if rtr is not None else SELECTION_POLICY.value), attempt=controller.attempt,
              request_id=controller.request_id, fallback=is_fallback, fallback_reason=reason)
         own = client is None
         cl = client or make_client(selected_provider)
@@ -470,7 +492,7 @@ async def handle_stream(provider: str, incoming_body: dict, client: httpx.AsyncC
             cross_provider = (selected_provider != provider)
 
             _log("key_selected", key_id=key.id, key_name=key.name, provider=selected_provider,
-                 model=selected_model, policy=SELECTION_POLICY.value, attempt=controller.attempt,
+                 model=selected_model, policy=(rtr.policy.value if rtr is not None else SELECTION_POLICY.value), attempt=controller.attempt,
                  request_id=controller.request_id, stream=True, fallback=is_fallback, fallback_reason=reason)
             if cl is None:
                 cl = make_client(selected_provider)

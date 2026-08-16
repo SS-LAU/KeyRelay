@@ -439,7 +439,7 @@ tr.flash td{animation:flash 1.6s ease}
         </form>
         <div class="tablewrap">
           <table>
-            <thead><tr><th>名稱</th><th>類型</th><th>API Base</th><th>Config Path</th><th>綁定憑證</th><th>Token</th><th>狀態</th><th></th></tr></thead>
+            <thead><tr><th>名稱</th><th>類型</th><th>API Base</th><th>Config Path</th><th>綁定憑證</th><th>Token</th><th>狀態</th><th>發現模型</th><th></th></tr></thead>
             <tbody id="agent-body"></tbody>
           </table>
         </div>
@@ -487,6 +487,18 @@ tr.flash td{animation:flash 1.6s ease}
             <label>Idle Timeout（分鐘）</label>
             <input name="idle_timeout" type="number" min="5" max="60" value="15" placeholder="5-60" />
             <span class="hint">自動登出前嘅閒置分鐘數</span>
+          </div>
+          <div class="fld">
+            <label>路由策略（Route Strategy）</label>
+            <select name="selection_policy">
+              <option value="round_robin">Round Robin（輪流）</option>
+              <option value="weighted">Weighted（加權）</option>
+              <option value="least_failure">Least Failure（最少失敗優先）</option>
+              <option value="failover">Failover（優先級 HA）</option>
+              <option value="fill">Fill（填滿優先：先用最空 key）</option>
+              <option value="cost">Cost（成本優先，舊預設）</option>
+            </select>
+            <span class="hint">同一 provider/model 下揀邊條 key；priority/weight 持久化喺憑證表（編輯 UI 後續）</span>
           </div>
           <button class="add-btn" type="submit">儲存</button>
         </form>
@@ -929,6 +941,7 @@ async function loadAgents(){
         <button class="tok-btn status" data-id="${ag.id}" title="查看 token 是否存在">狀態</button>
       </td>
       <td>${agentBadge(ag.status)}</td>
+      <td class="num-cell">${(()=>{try{const d=JSON.parse(ag.discovered_models||'[]');return d.length?d.join(', '):'—'}catch(e){return '—'}})()}</td>
       <td><button class="del-btn" data-id="${ag.id}">刪除</button></td>`;
     body.appendChild(tr);
   });
@@ -1235,10 +1248,13 @@ function DEMO_TRENDS(window){
 async function renderSettings(){
   const status=$('#settings-status'); status.textContent='載入中...';
   try{
-    const r=USE_DEMO ? {idle_timeout_minutes:15} : await api('GET','/api/settings');
+    const r=USE_DEMO ? {idle_timeout_minutes:15, selection_policy:'round_robin'} : await api('GET','/api/settings');
     const v=r.idle_timeout_minutes || 15;
     $('#settings-form input[name="idle_timeout"]').value=v;
-    status.textContent='當前 idle timeout: '+v+' 分鐘';
+    const pol=r.selection_policy || 'round_robin';
+    const sel=$('#settings-form select[name="selection_policy"]');
+    if(sel) sel.value=pol;
+    status.textContent='當前 idle timeout: '+v+' 分鐘 · 路由策略: '+pol;
   }catch(e){ status.textContent='載入設定失敗'; }
 }
 $('#settings-form').addEventListener('submit',async e=>{
@@ -1246,10 +1262,11 @@ $('#settings-form').addEventListener('submit',async e=>{
   const f=e.target;
   const v=parseInt(f.idle_timeout.value,10);
   if(isNaN(v)||v<5||v>60){alert('Idle timeout 必須係 5-60 分鐘');return;}
+  const pol=f.selection_policy ? f.selection_policy.value : 'round_robin';
   const status=$('#settings-status');
   try{
-    await api('PATCH','/api/settings',{idle_timeout_minutes:v});
-    status.textContent='已儲存：idle timeout = '+v+' 分鐘';
+    await api('PATCH','/api/settings',{idle_timeout_minutes:v, selection_policy:pol});
+    status.textContent='已儲存：idle timeout = '+v+' 分鐘 · 路由策略 = '+pol;
   }catch(e){ alert('儲存失敗：'+e); }
 });
 

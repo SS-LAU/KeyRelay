@@ -13,7 +13,7 @@ import random
 from dataclasses import dataclass
 from typing import Optional
 
-from .keypool import KeyPool, Key, HealthState
+from .keypool import KeyPool, Key, HealthState, SelectionPolicy
 from . import provider as P
 
 
@@ -61,8 +61,9 @@ class RoutingDecision:
 class Router:
     """智能路由器：根據 request 決定用邊個 model + key。"""
 
-    def __init__(self, pool: KeyPool):
+    def __init__(self, pool: KeyPool, policy: SelectionPolicy = SelectionPolicy.ROUND_ROBIN):
         self.pool = pool
+        self.policy = policy
         # 可選：從 config 載入自訂 pricing（Phase 2C 會用到）
 
     def _get_capability(self, model: str) -> dict:
@@ -140,20 +141,35 @@ class Router:
         candidates = [k for k in candidates if k.id not in exclude_key_ids]
 
         if candidates:
-            # 按成本排序（input_cost + output_cost 估算），再按 priority
-            def sort_key(k):
-                cap = self._get_capability(target_model)
-                cost = cap.get("input_cost", 0) + cap.get("output_cost", 0)
-                # 加微小 random 打破 tie，避免同一 key 總被選
-                return (cost, -k.priority, k.id)
-            candidates.sort(key=sort_key)
-            selected = candidates[0]
+            if self.policy == SelectionPolicy.COST:
+                # 成本優先（舊預設）：按 cost → −priority → id
+                def sort_key(k):
+                    cap = self._get_capability(target_model)
+                    cost = cap.get("input_cost", 0) + cap.get("output_cost", 0)
+                    return (cost, -k.priority, k.id)
+                candidates.sort(key=sort_key)
+                selected = candidates[0]
+                reason = "cost"
+            else:
+                # 其餘政策委派 KeyPool.select_sync（重用已測邏輯，符合三權分離）
+                sel = self.pool.select_sync(self.policy, provider=preferred_provider, model=target_model)
+                if sel is None:
+                    # 全部冷卻等無 eligible → 退回 cost 排序揀第一條，避免 503
+                    candidates.sort(key=lambda k: (
+                        self._get_capability(target_model).get("input_cost", 0)
+                        + self._get_capability(target_model).get("output_cost", 0),
+                        -k.priority, k.id))
+                    selected = candidates[0]
+                    reason = "cost_fallback"
+                else:
+                    selected = sel.key
+                    reason = sel.selection_reason
             return RoutingDecision(
                 selected_model=target_model,
                 selected_key=selected,
                 provider=selected.provider,
                 is_fallback=False,
-                reason=f"auto_pick" if is_auto else "exact_match"
+                reason=f"{'auto_pick' if is_auto else 'exact_match'}/{reason}"
             )
 
         # --- Step 3: 無精確匹配 → 跨能力 fallback (Phase 2B) ---
@@ -164,14 +180,16 @@ class Router:
                 # Find the best key for the alternative model (don't filter by preferred_provider)
                 alt_keys = self._keys_with_model(alt_model, None)
                 if alt_keys:
-                    selected = alt_keys[0]
+                    sel = self.pool.select_sync(self.policy, provider=None, model=alt_model)
+                    selected = sel.key if sel else alt_keys[0]
+                    rsn = sel.selection_reason if sel else "first"
                     return RoutingDecision(
                         selected_model=alt_model,
                         selected_key=selected,
                         provider=selected.provider,
                         is_fallback=True,
                         fallback_from=f"{target_model}/{preferred_provider or 'any'}",
-                        reason=f"fallback_to_{alt_model}"
+                        reason=f"fallback_to_{alt_model}/{rsn}"
                     )
 
         return None

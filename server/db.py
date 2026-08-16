@@ -49,6 +49,9 @@ def init_db():
         _add_col(c, "credentials", "provider", "TEXT NOT NULL DEFAULT 'openai'")
         _add_col(c, "credentials", "models", "TEXT NOT NULL DEFAULT '[]'")
         _add_col(c, "credentials", "owner_id", "INTEGER")
+        # Phase 2：路由策略用（failover priority / weighted weight），持久化避免 unlock 重置
+        _add_col(c, "credentials", "priority", "INTEGER NOT NULL DEFAULT 0")
+        _add_col(c, "credentials", "weight", "INTEGER NOT NULL DEFAULT 1")
         # Phase 2D-1：多 user
         c.execute(
             """CREATE TABLE IF NOT EXISTS users (
@@ -103,6 +106,8 @@ def init_db():
         )
         # Phase 2 後段：per-agent token（只存 hash；plaintext 只顯一次）
         _add_col(c, "agents", "token_hash", "TEXT")
+        # Phase 2.5：自動掃描發現嘅 model 清單（JSON array）
+        _add_col(c, "agents", "discovered_models", "TEXT")
         # Phase 2E：Service Token（M2M 長期憑證）——非人類、可撤銷、豁免 15 分鐘閒置自鎖。
         # 只存 sha256 hash；plaintext 只顯一次；權限用 scopes(JSON array) 做最小授權。
         c.execute(
@@ -558,16 +563,17 @@ def _mask(secret: str) -> str:
 
 
 def add_cred(dek: bytes, name: str, category: str, tags: list, secret: str, expiry: str,
-             provider: str = "openai", models: list = None, owner_id: int = None) -> int:
+             provider: str = "openai", models: list = None, owner_id: int = None,
+             priority: int = 0, weight: int = 1) -> int:
     enc = crypto.aead_encrypt(secret.encode("utf-8"), dek)
     now = dt.datetime.now(dt.timezone.utc).isoformat()
     with _conn() as c:
         cur = c.execute(
-            """INSERT INTO credentials(name, category, tags, key_hint, enc_secret, secret_nonce, expiry, provider, models, owner_id, created_at, updated_at)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+            """INSERT INTO credentials(name, category, tags, key_hint, enc_secret, secret_nonce, expiry, provider, models, owner_id, priority, weight, created_at, updated_at)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (name, category, json.dumps(tags, ensure_ascii=False), _mask(secret),
              enc["ct"], enc["nonce"], expiry or "", provider, json.dumps(models or [], ensure_ascii=False),
-             owner_id, now, now),
+             owner_id, priority, weight, now, now),
         )
         return cur.lastrowid
 
@@ -610,7 +616,8 @@ def get_secret(dek: bytes, cred_id: int) -> str:
 
 
 def update_cred(dek: bytes, cred_id: int, name: str, category: str, tags: list, secret: str, expiry: str,
-                provider: str = "openai", models: list = None, owner_id: int = None):
+                provider: str = "openai", models: list = None, owner_id: int = None,
+                priority: int = 0, weight: int = 1):
     enc = crypto.aead_encrypt(secret.encode("utf-8"), dek)
     now = dt.datetime.now(dt.timezone.utc).isoformat()
     if owner_id is None:
@@ -620,11 +627,11 @@ def update_cred(dek: bytes, cred_id: int, name: str, category: str, tags: list, 
             owner_id = cur["owner_id"] if cur else None
     with _conn() as c:
         c.execute(
-            """UPDATE credentials SET name=?, category=?, tags=?, key_hint=?, enc_secret=?, secret_nonce=?, expiry=?, provider=?, models=?, owner_id=?, updated_at=?
+            """UPDATE credentials SET name=?, category=?, tags=?, key_hint=?, enc_secret=?, secret_nonce=?, expiry=?, provider=?, models=?, owner_id=?, priority=?, weight=?, updated_at=?
                WHERE id=?""",
             (name, category, json.dumps(tags, ensure_ascii=False), _mask(secret),
              enc["ct"], enc["nonce"], expiry or "", provider, json.dumps(models or [], ensure_ascii=False),
-             owner_id, now, cred_id),
+             owner_id, priority, weight, now, cred_id),
         )
 
 
@@ -647,6 +654,8 @@ def load_active_keys(dek: bytes) -> list:
             "provider": r.get("provider") or "openai",
             "secret": secret,
             "models": r.get("models") or [],
+            "priority": r.get("priority", 0),
+            "weight": r.get("weight", 1),
         })
     return keys
 
@@ -734,13 +743,14 @@ def search(q: str = "", type_: str = "all", limit: int = 20, offset: int = 0):
 
 
 # ---------- agents（PRD §3 1.8 IDE 連接狀態；Phase 1 手動新增 + 狀態監控）----------
-def add_agent(name, type_, api_base_url="", config_path="", credential_id=None) -> int:
+def add_agent(name, type_, api_base_url="", config_path="", credential_id=None,
+              discovered_models="[]") -> int:
     now = dt.datetime.now(dt.timezone.utc).isoformat()
     with _conn() as c:
         cur = c.execute(
-            """INSERT INTO agents(name, type, api_base_url, config_path, credential_id, status, created_at, updated_at)
-               VALUES(?,?,?,?,?,?,?,?)""",
-            (name, type_, api_base_url, config_path, credential_id, "pending", now, now),
+            """INSERT INTO agents(name, type, api_base_url, config_path, credential_id, status, discovered_models, created_at, updated_at)
+               VALUES(?,?,?,?,?,?,?,?,?)""",
+            (name, type_, api_base_url, config_path, credential_id, "pending", discovered_models, now, now),
         )
         return cur.lastrowid
 
@@ -756,7 +766,8 @@ def get_agent(aid: int):
 
 
 def update_agent(aid: int, **fields):
-    allowed = {"name", "type", "api_base_url", "config_path", "credential_id", "status", "last_seen"}
+    allowed = {"name", "type", "api_base_url", "config_path", "credential_id",
+               "status", "last_seen", "discovered_models"}
     fields = {k: v for k, v in fields.items() if k in allowed}
     if not fields:
         return

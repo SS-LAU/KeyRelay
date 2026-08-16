@@ -14,6 +14,7 @@ from server import db
 import server.main as _m
 from server.proxy import engine as _engine
 from server.proxy.router import RoutingDecision
+from server.proxy.keypool import SelectionPolicy
 
 ORIGIN = _m.config.EXPECTED_ORIGIN
 
@@ -134,6 +135,7 @@ class _StubPool:
 
 
 class _StubRouter:
+    policy = SelectionPolicy.ROUND_ROBIN  # engine 記 log 會讀 rtr.policy
     def __init__(self, dec):
         self._dec = dec
     def select_model_and_key(self, *a, **k):

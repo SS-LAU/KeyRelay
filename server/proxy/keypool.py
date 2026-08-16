@@ -48,6 +48,19 @@ class SelectionPolicy(Enum):
     FAILOVER = "failover"
     WEIGHTED = "weighted"
     LEAST_FAILURE = "least_failure"
+    FILL = "fill"           # 填滿優先：最空（success_count 最少）key 優先
+    COST = "cost"          # 成本優先（舊預設；由 Router 保留 cost 排序處理）
+
+    @classmethod
+    def from_str(cls, s: str | None) -> "SelectionPolicy":
+        try:
+            return cls(s)
+        except ValueError:
+            return cls.ROUND_ROBIN
+
+    @classmethod
+    def all_values(cls) -> list[str]:
+        return [p.value for p in cls]
 
 
 @dataclass
@@ -164,48 +177,63 @@ class KeyPool:
         return len(self._keys) == 0
 
     # ---------------- selection（B1 核心）----------------
+    def select_sync(self, policy: SelectionPolicy = SelectionPolicy.ROUND_ROBIN,
+                    provider: str | None = None,
+                    model: str | None = None) -> SelectionResult | None:
+        """同步揀一個 eligible key（無鎖、無 await → event-loop 單線程下原子執行）。
+        Router 同步決策用呢個；legacy / 並發路徑用 async select()。"""
+        now = time.time()
+        eligible = [
+            k for k in self._keys
+            if (provider is None or k.provider == provider)
+            and k.enabled
+            and k.cooldown_until <= now
+            and (model is None or "auto" in (k.models or []) or model in (k.models or []))
+        ]
+        if not eligible:
+            return None
+
+        if policy == SelectionPolicy.ROUND_ROBIN:
+            k = eligible[self._cursor % len(eligible)]
+            self._cursor = (self._cursor + 1) % len(eligible)
+            reason = "round_robin"
+
+        elif policy == SelectionPolicy.FAILOVER:
+            # 「首選」（priority 數值最細）eligible key；唔 rotation，
+            # A→B→C 嘅 progression 由 B2 RetryController 喺 key 失敗時發生。
+            k = sorted(eligible, key=lambda x: (x.priority, x.id))[0]
+            reason = "priority"
+
+        elif policy == SelectionPolicy.WEIGHTED:
+            # smooth weighted round-robin（Nginx 式），deterministic，唔用 random。
+            k = self._weighted_pick(eligible)
+            reason = "weighted"
+
+        elif policy == SelectionPolicy.LEAST_FAILURE:
+            # tie-break: failure_count ASC → priority DESC → key_id ASC
+            k = sorted(eligible, key=lambda x: (x.failure_count, -x.priority, x.id))[0]
+            reason = "least_failure"
+
+        elif policy == SelectionPolicy.FILL:
+            # 填滿優先：先用最空（success_count 最少）嘅 key，令各 key 均衡用盡配額；
+            # tie-break: priority ASC → id ASC
+            k = sorted(eligible, key=lambda x: (x.success_count, x.priority, x.id))[0]
+            reason = "fill"
+
+        else:  # pragma: no cover
+            raise ValueError(f"unknown policy {policy}")
+
+        return SelectionResult(
+            key_id=k.id, provider=k.provider,
+            selection_strategy=policy, selection_reason=reason, key=k,
+        )
+
     async def select(self, policy: SelectionPolicy = SelectionPolicy.ROUND_ROBIN,
-                     provider: str | None = None) -> SelectionResult | None:
-        """concurrency-safe 揀一個 eligible key。純 selection，唔碰 failure/retry/cooldown/health update。"""
+                     provider: str | None = None,
+                     model: str | None = None) -> SelectionResult | None:
+        """concurrency-safe 版（加鎖）。legacy engine branch 用。"""
         async with self._ensure_lock():
-            now = time.time()
-            eligible = [
-                k for k in self._keys
-                if (provider is None or k.provider == provider)
-                and k.enabled
-                and k.cooldown_until <= now
-            ]
-            if not eligible:
-                return None
-
-            if policy == SelectionPolicy.ROUND_ROBIN:
-                k = eligible[self._cursor % len(eligible)]
-                self._cursor = (self._cursor + 1) % len(eligible)
-                reason = "round_robin"
-
-            elif policy == SelectionPolicy.FAILOVER:
-                # 每次 request 由「首選」（priority 數值最細）eligible key 開始；唔 rotation。
-                # A→B→C 嘅 progression 係 B2 RetryController 喺 key 失敗時先發生。
-                k = sorted(eligible, key=lambda x: (x.priority, x.id))[0]
-                reason = "priority"
-
-            elif policy == SelectionPolicy.WEIGHTED:
-                # smooth weighted round-robin（Nginx 式），deterministic scheduling，唔用 random。
-                k = self._weighted_pick(eligible)
-                reason = "weighted"
-
-            elif policy == SelectionPolicy.LEAST_FAILURE:
-                # tie-break: failure_count ASC → priority DESC → key_id ASC
-                k = sorted(eligible, key=lambda x: (x.failure_count, -x.priority, x.id))[0]
-                reason = "least_failure"
-
-            else:  # pragma: no cover
-                raise ValueError(f"unknown policy {policy}")
-
-            return SelectionResult(
-                key_id=k.id, provider=k.provider,
-                selection_strategy=policy, selection_reason=reason, key=k,
-            )
+            return self.select_sync(policy, provider=provider, model=model)
 
     def _weighted_pick(self, eligible: list[Key]) -> Key:
         total = sum(k.weight for k in eligible)

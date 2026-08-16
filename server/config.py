@@ -42,6 +42,10 @@ HEALTH_CHECK_BASE_URLS = {
     "anthropic": ANTHROPIC_BASE_URL,
 }
 
+# 自動掃描（Phase 2.5：定時刷新 agent 連接狀態 + best-effort 發現模型）
+AGENT_SCAN_ENABLED = os.environ.get("KEYRELAY_AGENT_SCAN_ENABLED", "1") != "0"
+AGENT_SCAN_INTERVAL = float(os.environ.get("KEYRELAY_AGENT_SCAN_INTERVAL", "60"))
+
 # Argon2id 參數（OWASP 參考值）
 ARGON_TIME_COST = 3
 ARGON_MEM_COST = 64 * 1024   # KiB → 64 MiB

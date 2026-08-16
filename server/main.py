@@ -23,6 +23,7 @@ from pydantic import BaseModel
 
 from . import config, db
 from .proxy import engine, routes
+from .proxy.keypool import SelectionPolicy
 from .proxy import budget as _budget
 from . import crypto
 from . import configgen
@@ -38,27 +39,32 @@ if db.is_setup() and db.get_proxy_token_hash() is None:
     _, h = crypto.gen_proxy_token()
     db.set_proxy_token_hash(h)
 
-# Phase 2：30s 排程健康檢查（background loop）
+# Phase 2：background loops（健康檢查 + agent 自動掃描）
 _health_task = None
 _last_scheduled_check = 0.0
+_agent_scan_task = None
+_last_agent_scan = 0.0
 
 
 @asynccontextmanager
 async def lifespan(app: "FastAPI"):
-    global _health_task
+    global _health_task, _agent_scan_task
     if config.HEALTH_CHECK_ENABLED:
         _health_task = asyncio.create_task(_health_check_loop())
+    if config.AGENT_SCAN_ENABLED:
+        _agent_scan_task = asyncio.create_task(_agent_scan_loop())
     try:
         yield
     finally:
-        t = _health_task
+        for t in (_health_task, _agent_scan_task):
+            if t is not None:
+                t.cancel()
+                try:
+                    await t
+                except (asyncio.CancelledError, Exception):
+                    pass
         _health_task = None
-        if t is not None:
-            t.cancel()
-            try:
-                await t
-            except (asyncio.CancelledError, Exception):
-                pass
+        _agent_scan_task = None
 
 
 async def _health_check_loop() -> None:
@@ -72,6 +78,18 @@ async def _health_check_loop() -> None:
         global _last_scheduled_check
         _last_scheduled_check = time.time()
         await asyncio.sleep(config.HEALTH_CHECK_INTERVAL)
+
+
+async def _agent_scan_loop() -> None:
+    """每 AGENT_SCAN_INTERVAL 秒掃描全部 agent 連接狀態 + 發現模型（Phase 2.5）。"""
+    while True:
+        try:
+            run_agent_scan_once()
+        except Exception:
+            pass
+        global _last_agent_scan
+        _last_agent_scan = time.time()
+        await asyncio.sleep(config.AGENT_SCAN_INTERVAL)
 
 
 app = FastAPI(title="KeyRelay 鑰驛", lifespan=lifespan)
@@ -326,12 +344,17 @@ def api_me(request: Request, dek: bytes = Depends(_auth)):
 # ---------- 設定（Phase 3：後端讀 vault_meta / PATCH 寫回）----------
 class SettingUpdateReq(BaseModel):
     idle_timeout_minutes: Optional[int] = None
+    selection_policy: Optional[str] = None
 
 
 @app.get("/api/settings")
 def api_settings_get(dek: bytes = Depends(_auth)):
     raw = db.meta_get("idle_timeout_minutes")
-    return {"idle_timeout_minutes": int(raw) if raw else 15}
+    pol = db.meta_get("selection_policy")
+    return {
+        "idle_timeout_minutes": int(raw) if raw else 15,
+        "selection_policy": SelectionPolicy.from_str(pol).value,
+    }
 
 
 @app.patch("/api/settings")
@@ -341,7 +364,22 @@ def api_settings_update(req: SettingUpdateReq, _admin=Depends(_require_admin)):
         if not (5 <= v <= 60):
             raise HTTPException(status_code=400, detail="idle_timeout_minutes 必須係 5-60")
         db.meta_set("idle_timeout_minutes", str(v))
-    return {"idle_timeout_minutes": int(db.meta_get("idle_timeout_minutes") or 15)}
+    if req.selection_policy is not None:
+        try:
+            SelectionPolicy(req.selection_policy)
+        except ValueError:
+            raise HTTPException(
+                status_code=400,
+                detail="selection_policy 必須係 " + " / ".join(SelectionPolicy.all_values()),
+            )
+        db.meta_set("selection_policy", req.selection_policy)
+        engine.set_selection_policy(req.selection_policy)
+    idle = db.meta_get("idle_timeout_minutes")
+    pol = db.meta_get("selection_policy")
+    return {
+        "idle_timeout_minutes": int(idle) if idle else 15,
+        "selection_policy": SelectionPolicy.from_str(pol).value,
+    }
 
 
 @app.get("/api/users")
@@ -644,6 +682,8 @@ def api_health(_ctx=Depends(_require_scope("health:read"))):
         "keys": engine.POOL.health_summary(),
         "last_scheduled_check": _last_scheduled_check,
         "scheduler_running": bool(_health_task and not _health_task.done()),
+        "last_agent_scan": _last_agent_scan,
+        "agent_scanner_running": bool(_agent_scan_task and not _agent_scan_task.done()),
     }
 
 
@@ -825,6 +865,52 @@ def _probe_agent(a: dict) -> dict:
         return {"status": "error", "latency_ms": None, "detail": f"連接失敗: {type(e).__name__}"}
 
 
+def _discover_agent_models(base: str) -> list | None:
+    """Phase 2.5：best-effort 發現 agent 支援嘅 model（GET {base}/v1/models）。
+    成功返 model id 清單；URL 唔合法 / 非 200 / 解碼失敗 → None（代表「冇試」）。"""
+    base = (base or "").strip()
+    if not base.startswith(("http://", "https://")):
+        return None
+    try:
+        with httpx.Client(trust_env=False, timeout=3.0, follow_redirects=False) as cli:
+            r = cli.get(base.rstrip("/") + "/v1/models")
+        if r.status_code != 200:
+            return None
+        payload = r.json()
+        data = payload.get("data", []) if isinstance(payload, dict) else []
+        return [m["id"] for m in data if isinstance(m, dict) and m.get("id")]
+    except Exception:
+        return None
+
+
+def run_agent_scan_once() -> dict:
+    """Phase 2.5：掃描全部 agent 連接狀態 + best-effort 發現模型，持久化結果並返 summary。
+    手動端點 /api/agents/scan 同排程 loop 都 call 呢個，避免重複邏輯。"""
+    import json as _json
+    agents = db.list_agents()
+    results = []
+    now = dt.datetime.now(dt.timezone.utc).isoformat()
+    for a in agents:
+        a = dict(a)
+        probe = _probe_agent(a)
+        discovered = None
+        if probe["status"] in ("connected", "degraded"):
+            discovered = _discover_agent_models(a.get("api_base_url", ""))
+        fields = {"status": probe["status"], "last_seen": now}
+        if discovered is not None:
+            fields["discovered_models"] = _json.dumps(discovered, ensure_ascii=False)
+        try:
+            db.update_agent(a["id"], **fields)
+        except Exception:
+            pass
+        results.append({
+            "id": a["id"], "name": a["name"], "status": probe["status"],
+            "latency_ms": probe["latency_ms"], "detail": probe["detail"],
+            "last_seen": now, "discovered_models": discovered,
+        })
+    return {"agents": results, "scanned_at": now}
+
+
 @app.get("/api/agents")
 def api_agents_list(_ctx=Depends(_require_scope("agents:read"))):
     agents = db.list_agents()
@@ -835,27 +921,10 @@ def api_agents_list(_ctx=Depends(_require_scope("agents:read"))):
 
 @app.get("/api/agents/scan")
 def api_agents_scan(dek: bytes = Depends(_auth)):
-    """Phase 2 自動掃描：對每個 agent 嘅 api_base_url 做連通性探測，
-    持久化 status + last_seen，返每個 agent 嘅精細狀態 + latency。
-
+    """Phase 2.5 自動掃描：連通性探測 + 發現模型；手動觸發。
     必須註冊喺 /api/agents/{aid} 之前，否則 'scan' 會被當 int 路徑參數 → 422。
     """
-    agents = db.list_agents()
-    results = []
-    now = dt.datetime.now(dt.timezone.utc).isoformat()
-    for a in agents:
-        a = dict(a)
-        probe = _probe_agent(a)
-        db.update_agent(a["id"], status=probe["status"], last_seen=now)
-        results.append({
-            "id": a["id"],
-            "name": a["name"],
-            "status": probe["status"],
-            "latency_ms": probe["latency_ms"],
-            "detail": probe["detail"],
-            "last_seen": now,
-        })
-    return {"agents": results, "scanned_at": now}
+    return run_agent_scan_once()
 
 
 @app.post("/api/agents")
