@@ -55,7 +55,38 @@ class RoutingDecision:
     provider: str                 # provider 名
     is_fallback: bool = False     # 是否為跨 provider fallback
     fallback_from: str = ""       # 原本嘅 model/provider
+    resolved_from: str = ""       # virtual→real alias 解析來源（例如 "gpt-4"→"gpt-4o"）；空白=無解析
     reason: str = ""              # 決策理由（供 log/metrics 用）
+
+
+# ============== Model Alias（virtual→real）==============
+# virtual 名 → real 名；路由匹配同 capability/pricing 共用，單一 source of truth。
+MODEL_ALIASES = {
+    "gpt-4": "gpt-4o",
+    "gpt-4-turbo": "gpt-4o",
+    "claude-3.5-sonnet": "claude-3-5-sonnet-20241022",
+    "claude-sonnet": "claude-sonnet-4-0",
+    "gemini-pro": "gemini-1.5-pro",
+    "gemini-flash": "gemini-1.5-flash",
+}
+
+
+def resolve_model_alias(model: str) -> str:
+    """virtual→real：gpt-4 → gpt-4o；唔係 alias 就原樣返。"""
+    return MODEL_ALIASES.get(model, model)
+
+
+def model_match_candidates(model: str) -> set[str]:
+    """路由匹配用：requested model + 佢嘅 alias（雙向）都當候選。
+
+    例如 "gpt-4" → {"gpt-4", "gpt-4o"}；"gpt-4o" → {"gpt-4o", "gpt-4"}。
+    咁樣 key 無論 advertise 虛擬名 ("gpt-4") 或 real 名 ("gpt-4o") 都會 match。
+    """
+    cands = {model, resolve_model_alias(model)}
+    for virt, real in MODEL_ALIASES.items():
+        if real == model:
+            cands.add(virt)
+    return cands
 
 
 class Router:
@@ -71,17 +102,10 @@ class Router:
         # 直接匹配
         if model in MODEL_CAPABILITIES:
             return MODEL_CAPABILITIES[model]
-        # 常見 alias
-        aliases = {
-            "gpt-4": "gpt-4o",
-            "gpt-4-turbo": "gpt-4o",
-            "claude-3.5-sonnet": "claude-3-5-sonnet-20241022",
-            "claude-sonnet": "claude-sonnet-4-0",
-            "gemini-pro": "gemini-1.5-pro",
-            "gemini-flash": "gemini-1.5-flash",
-        }
-        if model in aliases:
-            return MODEL_CAPABILITIES.get(aliases[model], {})
+        # 常見 alias（共用 module-level MODEL_ALIASES）
+        real = resolve_model_alias(model)
+        if real != model:
+            return MODEL_CAPABILITIES.get(real, {})
         return {}
 
     def _filter_healthy_keys(self, provider: str = None) -> list[Key]:
@@ -101,13 +125,14 @@ class Router:
         return eligible
 
     def _keys_with_model(self, model: str, provider: str = None) -> list[Key]:
-        """取得擁有指定 model 的 healthy key。"""
+        """取得擁有指定 model 的 healthy key（支援 virtual→real alias 雙向匹配）。"""
         healthy = self._filter_healthy_keys(provider)
+        cands = model_match_candidates(model)
         result = []
         for k in healthy:
-            key_models = k.models or []
-            # 支援 wildcard "auto" 或精確匹配
-            if "auto" in key_models or model in key_models:
+            key_models = set(k.models or [])
+            # wildcard "auto" / 精確名 / alias 目標 都當中
+            if "auto" in key_models or cands.intersection(key_models):
                 result.append(k)
         return result
 
@@ -127,13 +152,15 @@ class Router:
         """
         exclude_key_ids = exclude_key_ids or set()
 
-        # --- Step 1: 解析目標 model ---
+        # --- Step 1: 解析目標 model（含 virtual→real alias）---
         if requested_model == "auto":
             target_model = self._pick_default_model(task_type, preferred_provider)
             is_auto = True
         else:
-            target_model = requested_model
+            target_model = resolve_model_alias(requested_model)  # virtual→real
             is_auto = False
+        # resolved_from：記低原本嘅 virtual 名（供 observability / metrics）
+        resolved_from = "" if target_model == requested_model else requested_model
 
         # --- Step 2: 找擁有 target_model 的 healthy key ---
         candidates = self._keys_with_model(target_model, preferred_provider)
@@ -169,6 +196,7 @@ class Router:
                 selected_key=selected,
                 provider=selected.provider,
                 is_fallback=False,
+                resolved_from=resolved_from,
                 reason=f"{'auto_pick' if is_auto else 'exact_match'}/{reason}"
             )
 
