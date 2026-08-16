@@ -275,3 +275,21 @@ def test_origin_guard_allows_valid_human_jwt_with_foreign_origin(client):
     assert r.status_code != 403, r.text
     assert r.status_code == 200, r.text
     assert r.headers.get("content-type", "").startswith("text/csv")
+
+
+def test_origin_guard_allows_preauth_endpoints_with_foreign_origin(client):
+    """根因修補（續）：foreign origin（preview proxy）一定要可以行 login / status，
+    否則根本攞唔到 JWT，export 等真·端點永遠 403。呢啲係預認證 bootstrap 端點，
+    本身就要密碼 / recovery key，唔使 origin 硬檢，DNS rebinding 對跨站攻擊者無用。
+    """
+    # status：未 setup 嘅新 vault，foreign origin 一樣要通（唔好 403）
+    r = client.get("/api/status", headers={"Origin": "http://localhost:3000"})
+    assert r.status_code != 403, r.text
+    # login：foreign origin 唔可以 403（應該行到 auth 層，例如 vault 未建立 / 密碼錯）
+    r2 = client.post("/api/login", json={"username": "x", "password": "y"},
+                    headers={"Origin": "http://localhost:3000"})
+    assert r2.status_code != 403, r2.text
+    # 對照：export（真·資料端點，唔喺豁免名單）foreign origin 冇 token 仍然 403
+    r3 = client.get("/api/export?type=metrics&format=csv",
+                    headers={"Origin": "http://localhost:3000"})
+    assert r3.status_code == 403, r3.text

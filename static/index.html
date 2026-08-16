@@ -558,7 +558,7 @@ tr.flash td{animation:flash 1.6s ease}
      + fetch('/api/dashboard')，並用 session token 驗證。缺失/為零即顯示空狀態。
    - 現為演示：USE_DEMO=true 提供模擬數據，banner 已誠實標註。
    ========================================================================= */
-const USE_DEMO = true;
+const USE_DEMO = false;
 const APP_VERSION = '1.5.0';  /* UI 版本控制：每次重大 UI 更新遞增，顯示於 footer */
 /* 立即標記 JS 已開始執行（幫助診斷「所有掣冇反應」問題） */
 try{ (document.getElementById('app-version')||{}).textContent='loading v'+APP_VERSION; }catch(e){}
@@ -1222,6 +1222,11 @@ async function loadTrends(){
 // ---------- 匯出 CSV（經 authenticated fetch，避免 raw <a> 喺 live mode 漏 auth header 而 403）----------
 async function downloadExport(type){
   const st=document.getElementById('export-status');
+  if(!SESSION_TOKEN){
+    st.textContent='✗ 請先登入再匯出';
+    setTimeout(()=>{ if(st) st.textContent=''; }, 4000);
+    return;
+  }
   st.textContent='匯出中…';
   try{
     const headers={'Origin':'http://127.0.0.1:18317'};

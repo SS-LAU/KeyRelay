@@ -164,9 +164,18 @@ def _valid_human_jwt(token: str) -> bool:
     return bool(claims.get("sub")) and bool(claims.get("role"))
 
 
+# 預認證 bootstrap 端點：建立 session 嘅入口，未 login 之前根本冇 JWT，
+# 硬檢會令 foreign origin（preview proxy / 唔同 port）永遠冇法登入，
+# 連帶 export 等真·端點都冇 token 可用。安全上無虞——login/setup/recovery
+# 都要密碼 / recovery key，跨站攻擊者冇呢啲憑證，DNS rebinding 對佢哋無用；
+# 真正嘅資料端點仍然要 valid JWT，防線冇拆。
+_PREAUTH_PATHS = {"/api/login", "/api/setup", "/api/status", "/api/recovery/reset"}
+
+
 @app.middleware("http")
 async def origin_guard(request: Request, call_next):
-    if request.url.path.startswith("/api"):
+    path = request.url.path
+    if path.startswith("/api") and path not in _PREAUTH_PATHS:
         origin = request.headers.get("origin")
         if origin != config.EXPECTED_ORIGIN:
             # 兩類客戶端豁免 origin 硬檢：
