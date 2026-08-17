@@ -1,8 +1,8 @@
 # KeyRelay 整體開發進度（PROGRESS）
 
 > 最後更新：2026-08-17 ｜ 基準：PRD-API-Dashboard.md（workspace 根目錄）｜ 證據來自實際 code / git，非 summary
-> HEAD：`TBD`（feat endpoint discovery + per-cred pricing）｜ Tests：**230 passed**（原 223 + 7 新 discovery test）
-> 當前位置：**Phase 1a / 1b / 2 / 2E / 2.5 全完成（含 endpoint discovery + per-cred pricing override + NIM pricing）；Phase 3 未開**
+> HEAD：`7478610`（Phase 3.1 價格比較）｜ Tests：**241 passed**（原 230 + 11 新 price-compare test）
+> 當前位置：**Phase 1a / 1b / 2 / 2E / 2.5 / 3.1 全完成；Phase 3.2 擷取擴展（較大 scope）未開**
 
 圖例：✅ 完成 ｜ 🟡 部分（有基礎未完整）｜ ❌ 未做 ｜ 📋 只係計劃（design doc，未寫 code）
 
@@ -52,8 +52,8 @@
 ### Phase 3
 | 項 | 狀態 | 證據 |
 |---|---|---|
-| 比價 | ❌ | — |
-| 擷取擴展 | ❌ | PRD §5 非目標 |
+| 比價 | ✅ | `GET /api/price-compare?prompt_tokens=&completion_tokens=`（metrics:read）；按 est_cost ASC 排序；返回 `{models, cheapest, fastest}`；`static/index.html` 渲染 top-15 表格（`renderPriceCompare()`）；`tests/test_price_compare.py` 11 tests |
+| 擷取擴展 | ❌ | PRD §5 非目標，較大 scope（5-7h），docs/phase3-breakdown.md 有 breakdown |
 | 自動簽到 | ❌ | — |
 
 ---
@@ -71,10 +71,15 @@
 ---
 
 ## 3. Git / 測試
-- HEAD = `aaa3f1d`「fix: live mode export 掣改 authenticated fetch（避 403）」
-- **221 tests passed**（`pytest`，受控 env `/Users/sum/.workbuddy/binaries/python/envs/default/bin/python`）
+- HEAD = `7478610`「Phase 3.1: Price Compare endpoint + UI panel」
+- **241 tests passed**（`pytest`，受控 env `/Users/sum/.workbuddy/binaries/python/envs/default/bin/python`）
 - 最近 commits（節選）：
-  - `aaa3f1d` fix: live mode export 掣改 authenticated fetch（避 403）
+  - `7478610` Phase 3.1: Price Compare endpoint + UI panel（JS template literal 修正）
+  - `884f77c` docs(phase3-breakdown): 比價 + 擷取擴展 拆解
+  - `a62f2c8` feat(Phase 2.5-ext): per-cred endpoint discovery + NIM pricing
+  - `2d12bc7` fix(origin-guard): 豁免合法人類 JWT（根治 live 匯出 403）
+  - `8f0c1a1` docs(PROGRESS): 全面重寫 + Phase 2E 已結項
+  - `76de210` fix: live mode export 掣改 authenticated fetch（避 403）
   - `45e6d5d` feat: model-level (virtual→real) fallback — alias 解析同 provider
   - `8dd794f` feat: per-key priority/weight 編輯 UI（憑證庫即時改 + PATCH endpoint）
   - `3758f15` feat: 路由策略全套+持久化+UI / 自動掃描擴展（Phase 2.5）
@@ -89,7 +94,7 @@
   - `5ea3053` Initial commit
 
 ### 工作樹狀態
-- ✅ 乾淨（本輪）：per-key priority/weight 編輯 UI（vault 表即時改 + `PATCH /api/vault/{cid}` + `db.set_cred_routing` + `CredReq` 補 pass + `to_health_dict` 補 priority/weight + getState live merge）已 commit + push；**續輪** model-level (virtual→real) fallback（alias 解析 + `resolved_from` + `test_model_alias_fallback ×7`）已 commit；共 220 tests。
+- ✅ 乾淨（本輪）：Phase 3.1 價格比較 endpoint + UI panel + 11 tests 已 commit + push；JS template literal `${expr</tag>` 模式全面修正（renderPriceCompare + catch-block + empty-row + placeholder）。HEAD = `7478610`，origin/main 已同步，ahead/behind `0/0`。
 - ⚠️ `.omo/` 已加 `.gitignore`；`.codegraph` symlink 指向 `.omo/`，經 `.git/info/exclude` 忽略，同樣唔入庫。
 
 ---
