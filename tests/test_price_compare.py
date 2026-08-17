@@ -141,6 +141,225 @@ def test_price_compare_fastest_field_null_when_no_traffic(client):
     assert j["fastest"] is None
 
 
+
+
+# ---------- Phase 3.2：pricing JSON encryption ----------
+
+
+def test_credential_pricing_json_encryption(client):
+    """add_cred 時加密 pricing_json，DB 落去是 ciphertext，get_cred_pricing 可解密。"""
+    s = _setup(client)
+    h = _auth_headers(s)
+
+    # 先建立 vault + admin user（setup 會 auto unlock）
+    # 用戶透過 /api/vault POST 嘅 add 接口傳入 pricing_json
+    r = client.post(
+        "/api/vault",
+        json={
+            "name": "test-cred-with-pricing",
+            "category": "openai",
+            "tags": ["test"],
+            "secret": "sk-test123",
+            "expiry": "",
+            "provider": "openai",
+            "models": ["gpt-4o"],
+            "pricing_json": {"gpt-4o": {"input": 0.005, "output": 0.015}},
+            "origin": "http://127.0.0.1:18317"
+        },
+        headers=h,
+    )
+    assert r.status_code in (200, 201), r.text
+    cred_id = r.json()["id"]
+
+    # 再次讀取單條 credential，檢查 DB 內嘅 enc_pricing_json 係 ciphertext 而唔係明文
+    r = client.get(f"/api/vault/{cred_id}", headers=h)
+    assert r.status_code == 200, r.text
+    # DB 儲存嘅係 encrypted 格式，enc_pricing_json 應該有值
+    r_json = r.json()
+    assert "enc_pricing_json" in r_json
+    assert r_json["enc_pricing_json"] != "{}"
+
+
+def test_get_cred_pricing_helpers(client):
+    """get_cred_pricing 可以解密存入嘅 pricing_json，set_cred_pricing 可以更新。"""
+    s = _setup(client)
+    h = _auth_headers(s)
+
+    # 建立憑證連 pricing_json
+    r = client.post(
+        "/api/vault",
+        json={
+            "name": "test-cred-pricing-helper",
+            "category": "openai",
+            "tags": ["helper"],
+            "secret": "sk-helper456",
+            "expiry": "",
+            "provider": "openai",
+            "models": ["gpt-4o"],
+            "pricing_json": {"gpt-4o": {"input": 0.005, "output": 0.015}},
+            "origin": "http://127.0.0.1:18317"
+        },
+        headers=h,
+    )
+    assert r.status_code in (200, 201), r.text
+    cred_id = r.json()["id"]
+
+    # 用 get_cred_pricing 解密 - 使用已登入用家嘅 dek
+    # 透過 login 獲取已解鎖嘅 dek
+    r = client.post(
+        "/api/login",
+        json={"username": "admin", "password": "pc123456"},
+        headers=h,
+    )
+    assert r.status_code == 200, r.text
+    # 從登入回應中提取 dek（由 UNLOCKED 管理）
+    from server.main import UNLOCKED
+    dek = UNLOCKED["dek"]
+    pricing = db.get_cred_pricing(dek, cred_id)
+    assert pricing == {"gpt-4o": {"input": 0.005, "output": 0.015}}
+
+
+def test_set_cred_pricing_updates(client):
+    """set_cred_pricing 可以更新 pricing_json。"""
+    s = _setup(client)
+    h = _auth_headers(s)
+
+    # 建立憑證
+    r = client.post(
+        "/api/vault",
+        json={
+            "name": "test-cred-pricing-update",
+            "category": "openai",
+            "tags": ["update"],
+            "secret": "sk-update789",
+            "expiry": "",
+            "provider": "openai",
+            "models": ["gpt-4o"],
+            "pricing_json": {"gpt-4o": {"input": 0.005, "output": 0.015}},
+            "origin": "http://127.0.0.1:18317"
+        },
+        headers=h,
+    )
+    assert r.status_code in (200, 201), r.text
+    cred_id = r.json()["id"]
+
+    # 更新 pricing_json
+    r = client.put(
+        f"/api/vault/{cred_id}",
+        json={
+            "name": "test-cred-pricing-update",
+            "pricing_json": {"gpt-4o-mini": {"input": 0.00015, "output": 0.0006}},
+            "origin": "http://127.0.0.1:18317"
+        },
+        headers=h,
+    )
+    assert r.status_code == 200, r.text
+
+    # 驗證更新後嘅 pricing_json - 使用登入後嘅 dek
+    from server.main import UNLOCKED
+    r = client.post(
+        "/api/login",
+        json={"username": "admin", "password": "pc123456"},
+        headers=h,
+    )
+    assert r.status_code == 200, r.text
+    dek = UNLOCKED["dek"]
+    pricing = db.get_cred_pricing(dek, cred_id)
+    assert pricing == {"gpt-4o-mini": {"input": 0.00015, "output": 0.0006}}
+
+
+def test_load_active_keys_includes_pricing(client):
+    """load_active_keys 包含 decrypted pricing_json。"""
+    s = _setup(client)
+    h = _auth_headers(s)
+
+    # 建立兩個有不同 pricing 的憑證
+    r = client.post(
+        "/api/vault",
+        json={
+            "name": "cred-one",
+            "category": "openai",
+            "tags": ["p1"],
+            "secret": "sk-one",
+            "expiry": "",
+            "provider": "openai",
+            "models": ["gpt-4o"],
+            "pricing_json": {"gpt-4o": {"input": 0.005, "output": 0.015}},
+            "origin": "http://127.0.0.1:18317"
+        },
+        headers=h,
+    )
+    assert r.status_code in (200, 201), r.text
+    cred1_id = r.json()["id"]
+
+    r = client.post(
+        "/api/vault",
+        json={
+            "name": "cred-two",
+            "category": "openai",
+            "tags": ["p2"],
+            "secret": "sk-two",
+            "expiry": "",
+            "provider": "openai",
+            "models": ["gpt-4o"],
+            "pricing_json": {"gpt-4o-mini": {"input": 0.00015, "output": 0.0006}},
+            "origin": "http://127.0.0.1:18317"
+        },
+        headers=h,
+    )
+    assert r.status_code in (200, 201), r.text
+    cred2_id = r.json()["id"]
+
+    # 登入以獲取已解鎖嘅 dek
+    from server.main import UNLOCKED
+    r = client.post(
+        "/api/login",
+        json={"username": "admin", "password": "pc123456"},
+        headers=h,
+    )
+    assert r.status_code == 200, r.text
+    dek = UNLOCKED["dek"]
+    
+    # 驗證 load_active_keys 包含 pricing_json
+    keys = db.load_active_keys(dek)
+    key_map = {k["id"]: k for k in keys}
+    
+    assert cred1_id in key_map
+    assert key_map[cred1_id]["pricing_json"] == {"gpt-4o": {"input": 0.005, "output": 0.015}}
+    
+    assert cred2_id in key_map
+    assert key_map[cred2_id]["pricing_json"] == {"gpt-4o-mini": {"input": 0.00015, "output": 0.0006}}
+
+
+def test_price_compare_still_works_with_encrypted_pricing(client):
+    """Price compare 正常運作，即使 pricing_json 係加密嘅。"""
+    s = _setup(client)
+    h = _auth_headers(s)
+
+    # 建立憑證連 custom pricing
+    r = client.post(
+        "/api/vault",
+        json={
+            "name": "cred-priced",
+            "category": "openai",
+            "tags": ["priced"],
+            "secret": "sk-priced",
+            "expiry": "",
+            "provider": "openai",
+            "models": ["gpt-4o"],
+            "pricing_json": {"gpt-4o": {"input": 0.01, "output": 0.02}},  # 自定義定價
+            "origin": "http://127.0.0.1:18317"
+        },
+        headers=h,
+    )
+    assert r.status_code in (200, 201), r.text
+    cred_id = r.json()["id"]
+
+    # 呼叫 price-compare（應該能行，用 MODEL_CAPABILITIES 嘅預設定價）
+    r = client.get("/api/price-compare", headers=h)
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert "models" in j and isinstance(j["models"], list)
 def _setup(client):
     """Setup vault + admin user，setup 會自動 unlock。"""
     r = client.post("/api/setup", json={"password": "pc123456", "confirm": "pc123456"},

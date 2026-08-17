@@ -316,6 +316,7 @@ class CredReq(BaseModel):
     priority: int = 0             # failover rank（細 = 首選）
     weight: int = 1              # weighted WRR（smooth weighted round robin）
     endpoint_base_url: str = ""   # 上游 URL override（custom 必填；其他可空 → 用 config 預設）
+    pricing_json: Optional[dict] = None  # per-cred pricing override
 
 
 class AgentReq(BaseModel):
@@ -800,7 +801,7 @@ def api_vault_add(request: Request, req: CredReq, dek: bytes = Depends(_auth),
     cid = db.add_cred(dek, req.name, req.category, req.tags, req.secret, req.expiry,
                      req.provider, req.models, owner_id=owner,
                      priority=req.priority, weight=req.weight,
-                     endpoint_base_url=req.endpoint_base_url)
+                     endpoint_base_url=req.endpoint_base_url, pricing_json=req.pricing_json)
     engine.refresh_pool(dek)
     # 背景自動 discover（唔卡 API；失敗照寫 discovered_at）
     background.add_task(_safe_discover, dek, cid)
@@ -928,6 +929,16 @@ def api_vault_secret(request: Request, cid: int, dek: bytes = Depends(_auth)):
         raise HTTPException(status_code=404, detail="搵唔到")
 
 
+@app.get("/api/vault/{cid}")
+def api_vault_get(request: Request, cid: int, dek: bytes = Depends(_auth)):
+    if not _owns(cid, request.state.uid, request.state.role):
+        raise HTTPException(status_code=403, detail="唔係你嘅 key")
+    cred = db.get_cred(cid)
+    if not cred:
+        raise HTTPException(status_code=404, detail="搵唔到")
+    return dict(cred)
+
+
 @app.put("/api/vault/{cid}")
 def api_vault_update(request: Request, cid: int, req: CredReq, dek: bytes = Depends(_auth),
                      background: BackgroundTasks = None):
@@ -944,7 +955,7 @@ def api_vault_update(request: Request, cid: int, req: CredReq, dek: bytes = Depe
     db.update_cred(dek, cid, req.name, req.category, req.tags, secret, req.expiry,
                    req.provider, req.models, owner_id=owner,
                    priority=req.priority, weight=req.weight,
-                   endpoint_base_url=req.endpoint_base_url)
+                   endpoint_base_url=req.endpoint_base_url, pricing_json=req.pricing_json)
     engine.refresh_pool(dek)
     # endpoint_base_url / provider / secret 有改 → 重新 discover
     if background is not None:

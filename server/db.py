@@ -60,12 +60,17 @@ def init_db():
         #   discovered_at    ：上次成功 discover 嘅 ISO timestamp
         #   pricing_json     ：per-cred pricing override {"model_id":{"input":0.005,"output":0.015}}；
         #                     engine 計 cost 時 merge 落 MODEL_CAPABILITIES（miss fallback）
+        #   Phase 3.2：pricing JSON 加密儲存
+        #   enc_pricing_json：AES-256-GCM 加密後嘅 ciphertext（同 enc_secret 格式）
+        #   pricing_json_nonce：GCM nonce（同 secret_nonce 格式）
         _add_col(c, "credentials", "endpoint_base_url", "TEXT NOT NULL DEFAULT ''")
         _add_col(c, "credentials", "endpoint_kind", "TEXT NOT NULL DEFAULT ''")
         _add_col(c, "credentials", "provider_label", "TEXT NOT NULL DEFAULT ''")
         _add_col(c, "credentials", "discovered_models", "TEXT NOT NULL DEFAULT '[]'")
         _add_col(c, "credentials", "discovered_at", "TEXT NOT NULL DEFAULT ''")
         _add_col(c, "credentials", "pricing_json", "TEXT NOT NULL DEFAULT '{}'")
+        _add_col(c, "credentials", "enc_pricing_json", "TEXT NOT NULL DEFAULT ''")
+        _add_col(c, "credentials", "pricing_json_nonce", "TEXT NOT NULL DEFAULT ''")
         # Phase 2D-1：多 user
         c.execute(
             """CREATE TABLE IF NOT EXISTS users (
@@ -693,15 +698,20 @@ def _mask(secret: str) -> str:
 
 def add_cred(dek: bytes, name: str, category: str, tags: list, secret: str, expiry: str,
              provider: str = "openai", models: list = None, owner_id: int = None,
-             priority: int = 0, weight: int = 1, endpoint_base_url: str = "") -> int:
-    enc = crypto.aead_encrypt(secret.encode("utf-8"), dek)
+             priority: int = 0, weight: int = 1, endpoint_base_url: str = "", pricing_json: dict = None) -> int:
+    secret_enc = crypto.aead_encrypt(secret.encode("utf-8"), dek)
     now = dt.datetime.now(dt.timezone.utc).isoformat()
+    # 加密 pricing_json
+    if pricing_json is None:
+        pricing_json = {}
+    pricing_json_bytes = json.dumps(pricing_json, ensure_ascii=False).encode("utf-8")
+    pricing_enc = crypto.aead_encrypt(pricing_json_bytes, dek)
     with _conn() as c:
         cur = c.execute(
-            """INSERT INTO credentials(name, category, tags, key_hint, enc_secret, secret_nonce, expiry, provider, models, owner_id, priority, weight, endpoint_base_url, created_at, updated_at)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            """INSERT INTO credentials(name, category, tags, key_hint, enc_secret, secret_nonce, enc_pricing_json, pricing_json_nonce, expiry, provider, models, owner_id, priority, weight, endpoint_base_url, created_at, updated_at)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (name, category, json.dumps(tags, ensure_ascii=False), _mask(secret),
-             enc["ct"], enc["nonce"], expiry or "", provider, json.dumps(models or [], ensure_ascii=False),
+             secret_enc["ct"], secret_enc["nonce"], pricing_enc["ct"], pricing_enc["nonce"], expiry or "", provider, json.dumps(models or [], ensure_ascii=False),
              owner_id, priority, weight, endpoint_base_url or "", now, now),
         )
         return cur.lastrowid
@@ -806,8 +816,8 @@ def discover_cred(dek: bytes, cred_id: int) -> dict:
 
 def update_cred(dek: bytes, cred_id: int, name: str, category: str, tags: list, secret: str, expiry: str,
                 provider: str = "openai", models: list = None, owner_id: int = None,
-                priority: int = 0, weight: int = 1, endpoint_base_url: str = ""):
-    enc = crypto.aead_encrypt(secret.encode("utf-8"), dek)
+                priority: int = 0, weight: int = 1, endpoint_base_url: str = "", pricing_json: dict = None) -> None:
+    secret_enc = crypto.aead_encrypt(secret.encode("utf-8"), dek)
     now = dt.datetime.now(dt.timezone.utc).isoformat()
     if owner_id is None:
         # 保留原有 owner
@@ -819,14 +829,55 @@ def update_cred(dek: bytes, cred_id: int, name: str, category: str, tags: list, 
         with _conn() as c:
             row = c.execute("SELECT endpoint_base_url FROM credentials WHERE id=?", (cred_id,)).fetchone()
             endpoint_base_url = row["endpoint_base_url"] if row else ""
+    # 加密 pricing_json
+    if pricing_json is None:
+        pricing_enc_ct = ""
+        pricing_enc_nonce = ""
+    else:
+        pricing_json_bytes = json.dumps(pricing_json, ensure_ascii=False).encode("utf-8")
+        pricing_enc = crypto.aead_encrypt(pricing_json_bytes, dek)
+        pricing_enc_ct = pricing_enc["ct"]
+        pricing_enc_nonce = pricing_enc["nonce"]
     with _conn() as c:
         c.execute(
-            """UPDATE credentials SET name=?, category=?, tags=?, key_hint=?, enc_secret=?, secret_nonce=?, expiry=?, provider=?, models=?, owner_id=?, priority=?, weight=?, endpoint_base_url=?, updated_at=?
-               WHERE id=?""",
+            "UPDATE credentials SET name=?, category=?, tags=?, key_hint=?, enc_secret=?, secret_nonce=?, enc_pricing_json=?, pricing_json_nonce=?, expiry=?, provider=?, models=?, owner_id=?, priority=?, weight=?, endpoint_base_url=?, updated_at=? WHERE id=?",
             (name, category, json.dumps(tags, ensure_ascii=False), _mask(secret),
-             enc["ct"], enc["nonce"], expiry or "", provider, json.dumps(models or [], ensure_ascii=False),
+             secret_enc["ct"], secret_enc["nonce"], pricing_enc_ct, pricing_enc_nonce,
+             expiry or "", provider, json.dumps(models or [], ensure_ascii=False),
              owner_id, priority, weight, endpoint_base_url or "", now, cred_id),
         )
+
+
+# ---------- pricing_json helper (Phase 3.2) ----------
+
+
+def get_cred_pricing(dek: bytes, cred_id: int) -> dict:
+    """Decrypt and return pricing_json for a credential."""
+    with _conn() as c:
+        row = c.execute("SELECT enc_pricing_json, pricing_json_nonce FROM credentials WHERE id=?", (cred_id,)).fetchone()
+    if not row or not row[0]:
+        return {}
+    try:
+        bundle = {"nonce": row[1], "ct": row[0]}
+        decrypted_bytes = crypto.aead_decrypt(bundle, dek)
+        return json.loads(decrypted_bytes.decode("utf-8"))
+    except Exception:
+        return {}
+
+
+def set_cred_pricing(dek: bytes, cred_id: int, pricing_json: dict) -> None:
+    """Encrypt and store pricing_json for a credential."""
+    if pricing_json is None:
+        pricing_json = {}
+    pricing_json_bytes = json.dumps(pricing_json, ensure_ascii=False).encode("utf-8")
+    enc = crypto.aead_encrypt(pricing_json_bytes, dek)
+    now = dt.datetime.now(dt.timezone.utc).isoformat()
+    with _conn() as c:
+        c.execute(
+            "UPDATE credentials SET enc_pricing_json=?, pricing_json_nonce=?, updated_at=? WHERE id=?",
+            (enc["ct"], enc["nonce"], now, cred_id),
+        )
+
 
 
 def set_cred_routing(cred_id: int, priority: int = None, weight: int = None):
@@ -857,6 +908,7 @@ def load_active_keys(dek: bytes) -> list:
             secret = get_secret(dek, r["id"])
         except Exception:
             continue
+        pricing = get_cred_pricing(dek, r["id"])
         keys.append({
             "id": r["id"],
             "name": r["name"],
@@ -869,6 +921,8 @@ def load_active_keys(dek: bytes) -> list:
             "endpoint_base_url": r.get("endpoint_base_url") or "",
             "endpoint_kind": r.get("endpoint_kind") or "",
             "provider_label": r.get("provider_label") or "",
+            # Phase 3.2：per-cred pricing override
+            "pricing_json": pricing,
         })
     return keys
 
