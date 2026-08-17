@@ -1,8 +1,8 @@
 # KeyRelay 整體開發進度（PROGRESS）
 
 > 最後更新：2026-08-17 ｜ 基準：PRD-API-Dashboard.md（workspace 根目錄）｜ 證據來自實際 code / git，非 summary
-> HEAD：`7478610`（Phase 3.1 價格比較）｜ Tests：**241 passed**（原 230 + 11 新 price-compare test）
-> 當前位置：**Phase 1a / 1b / 2 / 2E / 2.5 / 3.1 全完成；Phase 3.2 擷取擴展（較大 scope）未開**
+> HEAD：`988ba38`（Phase 3.2 Metrics history）｜ Tests：**251 passed**（原 241 + 10 新 metrics_history test）
+> 當前位置：**Phase 1a / 1b / 2 / 2E / 2.5 / 3.1 / 3.2 全完成；Phase 3.3 browser extension（獨立 project）**
 
 圖例：✅ 完成 ｜ 🟡 部分（有基礎未完整）｜ ❌ 未做 ｜ 📋 只係計劃（design doc，未寫 code）
 
@@ -53,7 +53,7 @@
 | 項 | 狀態 | 證據 |
 |---|---|---|
 | 比價 | ✅ | `GET /api/price-compare?prompt_tokens=&completion_tokens=`（metrics:read）；按 est_cost ASC 排序；返回 `{models, cheapest, fastest}`；`static/index.html` 渲染 top-15 表格（`renderPriceCompare()`）；`tests/test_price_compare.py` 11 tests |
-| 擷取擴展 | ❌ | PRD §5 非目標，較大 scope（5-7h），docs/phase3-breakdown.md 有 breakdown |
+| 擷取擴展 | ✅ | `metrics_snapshots` 表（hourly/daily bucket）+ `write_snapshot`/`prune_snapshots`/`get_metrics_history`（db.py）+ `_metric_snapshot_loop()` 排程（每小時，config.METRIC_SNAPSHOT_INTERVAL=3600s）+ `POST /api/metrics/snapshot` + `GET /api/metrics/history`（metrics:write/metrics:read）+ `tests/test_metrics_history.py` 4 tests + `tests/test_metrics_history_api.py` 6 tests |
 | 自動簽到 | ❌ | — |
 
 ---
