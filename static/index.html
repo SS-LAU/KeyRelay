@@ -393,6 +393,18 @@ tr.flash td{animation:flash 1.6s ease}
               <div class="tok-row"><span>Total</span><b id="t-total">—</b></div>
             </div>
           </div>
+
+        <!-- Price compare (Phase 3.1) -->
+        <div class="shead"><h2>比價參考</h2><span class="hint">來源 /api/price-compare · prompt 1K + completion 500 之 USD 預估</span</div>
+        <div class="grid">
+          <div class="panel span12" id="m-pricecmp">
+            <div class="pk">同樣 prompt，邊個 model 最平？ <span id="pc-cheapest" class="hint</span</div>
+            <div class="tablewrap" style="margin-top:8px"><table>
+              <thead><tr><th>Model</th><th>In/1K</th><th>Out/1K</th><th>預估 USD</th><th>Providers</th><th>Context</th><th>Latency (avg</th</tr</thead>
+              <tbody id="pc-body"><tr><td colspan="7" style="text-align:center;color:var(--txt-3);padding:14px">載入中…</td></tr</tbody>
+           </table</div>
+         </div>
+       </div>
         </div>
 
         <!-- Provider-key health grid -->
@@ -792,6 +804,59 @@ function renderMetrics(m){
   $('#t-prompt').textContent=fmt(m.tokens.prompt);
   $('#t-completion').textContent=fmt(m.tokens.completion);
   $('#t-total').textContent=fmt(m.tokens.total);
+}function renderMetrics(m){
+  const sr = m.success_rate;
+  $('#m-sr').textContent = sr==null?'—':(sr*100).toFixed(1)+'%';
+  $('#m-sr-meta').textContent = '總請求 ' + fmt(m.total_requests) + ' · 失敗 ' + fmt(m.failure_count);
+  const L = m.latency_ms;
+  const max = Math.max(L.p50,L.p95,L.p99,1);
+  $('#b-p50').style.width=(L.p50/max*100)+'%'; $('#v-p50').textContent=L.p50+' ms';
+  $('#b-p95').style.width=(L.p95/max*100)+'%'; $('#v-p95').textContent=L.p95+' ms';
+  $('#b-p99').style.width=(L.p99/max*100)+'%'; $('#v-p99').textContent=L.p99+' ms';
+  // failure categories
+  const fc = m.failures_by_category||{}; const total = Object.values(fc).reduce((a,b)=>a+b,0)||1;
+  const cols = {auth_error:"var(--cipher)",rate_limit:"var(--key)",transport:"var(--danger)",unknown:"var(--txt-3)"};
+  const labels = {auth_error:"認證錯誤",rate_limit:"速率限制",transport:"傳輸錯誤",unknown:"未知"};
+  const fcBox = $('#fc'); fcBox.innerHTML='';
+  if(total===0){
+    fcBox.innerHTML='<div class="pmeta">尚無失敗記錄</div>';
+  } else {
+    Object.entries(fc).forEach(([k,v])=>{
+      const row=document.createElement('div'); row.className='fc-row';
+      row.innerHTML=`<span class="lab"><span class="fc-dot" style="background:${cols[k]||'var(--txt-3)'}"></span>${labels[k]||k}</span>
+        <span class="fc-bar"><i style="width:${v/total*100}%;background:${cols[k]||'var(--txt-3)'}"></i></span>
+        <span class="num">${v}</span>`;
+      fcBox.appendChild(row);
+    });
+  }
+  // tokens
+  $('#t-prompt').textContent=fmt(m.tokens.prompt);
+  $('#t-completion').textContent=fmt(m.tokens.completion);
+  $('#t-total').textContent=fmt(m.tokens.total);
+}
+
+/* ---------- 比價參考（Phase 3.1） ---------- */
+async function renderPriceCompare(){
+  const body=$('#pc-body');
+  if(!body) return;
+  try{
+    const r = await api('GET','/api/price-compare?prompt_tokens=1000&completion_tokens=500');
+    if(!r || !r.models){ body.innerHTML='<tr><td colspan="7" style="text-align:center;color:var(--txt-3)">冇數據</td></tr>'; return; }
+    const fmt = v => v==null?'—':(v<0.001?(v*1e6).toFixed(2)+'μ':v<1?'$'+v.toFixed(5):'$'+v.toFixed(4));
+    const fmtLat = v => v==null?'<span class="hint">— 未實測</span>':Math.round(v)+' ms';
+    body.innerHTML = r.models.slice(0,15).map(m=>`
+      <tr>
+        <td><code>${m.id}</code></td>
+        <td>$${m.input_per_1k.toFixed(5)}</td>
+        <td>$${m.output_per_1k.toFixed(5)}</td>
+        <td><b>${fmt(m.est_cost)}</b></td>
+        <td>${m.providers.map(p=>'<span class="tag">'+p+'</span>').join(' ')}</td>
+        <td>${m.context ? m.context.toLocaleString() : '—'}</td>
+        <td>${fmtLat(m.latency_avg_ms)}</td>
+     </tr>`).join('');
+    const cheap = $('#pc-cheapest');
+    if(cheap && r.cheapest){ cheap.textContent = '最平：' + r.cheapest + (r.fastest?'  ·  fastest provider：'+r.fastest:''); }
+  }catch(e){ body.innerHTML='<tr><td colspan="7" style="text-align:center;color:var(--bad)">載入失敗：'+String(e)+'</td></tr>'; }
 }
 
 /* ---------- 渲染：憑證健康表 ---------- */
@@ -1140,7 +1205,7 @@ async function loadServiceTokens(){
     tr.innerHTML=`
       <td><div class="name"><span class="ava">${(t.name||'?')[0]}</span>${t.name||'—'}</div></td>
       <td><span class="num-cell">${ST_INTEGRATION_LABEL[t.integration]||t.integration||'—'}</span></td>
-      <td><div class="tags">${scopes||'<span class="tag">—</span>'}</div></td>
+      <td><div class="tags">${scopes||'<span class="tag">—}</span>'}</div></td>
       <td>${stBadge(t.active!==false && !t.expired)}</td>
       <td class="num-cell">${t.use_count||0}</td>
       <td class="num-cell">${t.last_used||'—'}</td>
@@ -1420,7 +1485,7 @@ async function load(){
       const {health:h, metrics:m, dashboard:d, budget:b} = await getState();
       renderGateway(h);
       renderTriage(buildTriage(h,m,d));
-      renderMetrics(m);
+      renderMetrics(m); renderPriceCompare();
       renderHealth(h,m);
       renderEvents();
       renderVaultPeek(h);
@@ -1452,7 +1517,7 @@ async function load(){
     const {health:h, metrics:m, dashboard:d, budget:b} = await getState();
     renderGateway(h);
     renderTriage(buildTriage(h,m,d));
-    renderMetrics(m);
+    renderMetrics(m); renderPriceCompare();
     renderHealth(h,m);
     renderEvents();
     renderVaultPeek(h);

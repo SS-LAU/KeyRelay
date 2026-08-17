@@ -829,6 +829,82 @@ def api_pricing_catalog():
     return {"models": out}
 
 
+# Phase 3.1：比價（price comparison）
+# 用家輸入 prompt_tokens + completion_tokens → 計算每個 model 嘅 est_cost（USD），
+# 由 MODEL_CAPABILITIES 攞 pricing + Metrics 物件攞即時 latency（in-memory，server-uptime-since-unlock）。
+# Sort by cost ASC default；前端可切 latency。
+#
+# 安全：純 metadata endpoint，加 _require_scope 守門（metrics:read）；不過 DEC。
+# 不入 _PREAUTH_PATHS（呢個係「消費」資料嘅 endpoint，需要 human/service token + 解 vault）。
+@app.get("/api/price-compare")
+def api_price_compare(prompt_tokens: int = 1000, completion_tokens: int = 500,
+                      _ctx=Depends(_require_scope("metrics:read"))):
+    """Phase 3.1 比價：對 MODEL_CAPABILITIES 入面每個 model 計 est_cost = pt/1K*in + ct/1K*out。
+    latency_avg_ms 由 in-memory Metrics 攞（global avg，per-provider latency 暫時未追蹤）。
+    cheapest = cost 最低 model id；fastest = in-memory by_provider 流量最高（proxy）。
+    """
+    from .proxy import router as _router
+    pt = max(0, int(prompt_tokens))
+    ct = max(0, int(completion_tokens))
+    models_out = []
+    for model_id, cap in sorted(_router.MODEL_CAPABILITIES.items()):
+        if model_id == "auto":
+            continue
+        in_cost = float(cap.get("input_cost", 0.0))
+        out_cost = float(cap.get("output_cost", 0.0))
+        est_cost = (pt / 1000.0) * in_cost + (ct / 1000.0) * out_cost
+        models_out.append({
+            "id": model_id,
+            "input_per_1k": in_cost,
+            "output_per_1k": out_cost,
+            "est_cost": round(est_cost, 8),
+            "providers": list(cap.get("providers", [])),
+            "context": int(cap.get("context", 0)),
+            "latency_avg_ms": _model_latency_avg(model_id),
+        })
+    models_out.sort(key=lambda m: (m["est_cost"], m["id"]))
+    cheapest = models_out[0]["id"] if models_out else None
+    fastest = _fastest_provider_from_metrics()
+    return {
+        "prompt_tokens": pt,
+        "completion_tokens": ct,
+        "models": models_out,
+        "cheapest": cheapest,
+        "fastest": fastest,
+    }
+
+
+def _model_latency_avg(model_id: str) -> float | None:
+    """攞 in-memory Metrics latency avg（global；per-model 暫時未追蹤）。
+    未實測過 → None。
+    """
+    try:
+        from .proxy import metrics as _m
+        snap = _m.metrics.snapshot()
+        avg = (snap.get("latency_ms") or {}).get("avg")
+        return float(avg) if avg else None
+    except Exception:
+        return None
+
+
+def _fastest_provider_from_metrics() -> str | None:
+    """In-memory by_provider 流量最高 = 「最多數據」嘅 proxy；per-provider latency
+    暫時 Metrics 唔分。Future: 加 per-provider latency histogram。
+    """
+    try:
+        from .proxy import metrics as _m
+        snap = _m.metrics.snapshot()
+        per_provider = snap.get("by_provider", {})
+        cands = [(p, v.get("requests", 0)) for p, v in per_provider.items() if v.get("requests", 0) > 0]
+        if not cands:
+            return None
+        cands.sort(key=lambda x: -x[1])
+        return cands[0][0]
+    except Exception:
+        return None
+
+
+
 @app.get("/api/vault/{cid}/secret")
 def api_vault_secret(request: Request, cid: int, dek: bytes = Depends(_auth)):
     if not _owns(cid, request.state.uid, request.state.role):
