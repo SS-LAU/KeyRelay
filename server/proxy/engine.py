@@ -113,6 +113,19 @@ def proxy_metrics() -> dict:
     return _metrics.metrics.snapshot()
 
 
+def take_snapshot() -> None:
+    """Persist one hourly snapshot to metrics_snapshots and prune old rows."""
+    import datetime as _dt, server.db as _db
+    snap = _metrics.metrics.snapshot()
+    now = _dt.datetime.now(_dt.timezone.utc)
+    ts_iso = now.isoformat()
+    _db.write_snapshot(bucket='hourly', ts_iso=ts_iso, snap=snap)
+    try:
+        _db.prune_snapshots()
+    except Exception:
+        pass
+
+
 # ---------------- B2 retry / failover 協調 ----------------
 # 三權責嚴格分離：
 #   KeyPool.select()        → 揀 key（唔知點解 request 失敗）

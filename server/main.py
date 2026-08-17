@@ -48,15 +48,17 @@ _last_agent_scan = 0.0
 
 @asynccontextmanager
 async def lifespan(app: "FastAPI"):
-    global _health_task, _agent_scan_task
+    global _health_task, _agent_scan_task, _metric_snapshot_task
     if config.HEALTH_CHECK_ENABLED:
         _health_task = asyncio.create_task(_health_check_loop())
     if config.AGENT_SCAN_ENABLED:
         _agent_scan_task = asyncio.create_task(_agent_scan_loop())
+    if config.METRIC_SNAPSHOT_ENABLED:
+        _metric_snapshot_task = asyncio.create_task(_metric_snapshot_loop())
     try:
         yield
     finally:
-        for t in (_health_task, _agent_scan_task):
+        for t in (_health_task, _agent_scan_task, _metric_snapshot_task):
             if t is not None:
                 t.cancel()
                 try:
@@ -90,6 +92,17 @@ async def _agent_scan_loop() -> None:
         global _last_agent_scan
         _last_agent_scan = time.time()
         await asyncio.sleep(config.AGENT_SCAN_INTERVAL)
+
+
+async def _metric_snapshot_loop() -> None:
+    """每 METRIC_SNAPSHOT_INTERVAL 秒 persist in-memory metrics snapshot."""
+    import server.proxy.engine as _engine
+    while True:
+        try:
+            _engine.take_snapshot()
+        except Exception:
+            pass
+        await asyncio.sleep(config.METRIC_SNAPSHOT_INTERVAL)
 
 
 app = FastAPI(title="KeyRelay 鑰驛", lifespan=lifespan)
@@ -1228,6 +1241,28 @@ def api_export(type: str = "events", format: str = "csv",
      raise HTTPException(status_code=400, detail="format 暫時只有 csv")
  from fastapi.responses import PlainTextResponse
  return PlainTextResponse(content=data, media_type="text/csv")
+
+
+@app.post("/api/metrics/snapshot")
+def api_metrics_snapshot(_ctx=Depends(_require_scope("metrics:write"))):
+    """Manual trigger: persist current in-memory metrics snapshot."""
+    from .proxy import engine as _engine
+    _engine.take_snapshot()
+    return {"ok": True}
+
+
+@app.get("/api/metrics/history")
+def api_metrics_history(
+    window: str = "7d",
+    granularity: str = "daily",
+    dek: bytes = Depends(_auth),
+):
+    """Return persisted metrics history rows (metrics_snapshots table)."""
+    if granularity not in ("hourly", "daily"):
+        raise HTTPException(400, "granularity 要用 hourly 或 daily")
+    if window not in ("24h", "7d", "30d"):
+        raise HTTPException(400, "window 要用 24h / 7d / 30d")
+    return db.get_metrics_history(window=window, granularity=granularity)
 
 
 app.mount("/", StaticFiles(directory=config.STATIC_DIR, html=True), name="static")

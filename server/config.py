@@ -54,3 +54,7 @@ ARGON_HASH_LEN = 32
 ARGON_SALT_LEN = 16
 
 os.makedirs(DATA_DIR, exist_ok=True)
+
+# Phase 3.2：metrics snapshot 排程（每小時 persist in-memory metrics；disable=0 可關）
+METRIC_SNAPSHOT_INTERVAL = float(os.environ.get("KEYRELAY_METRIC_SNAPSHOT_INTERVAL", "3600"))
+METRIC_SNAPSHOT_ENABLED = os.environ.get("KEYRELAY_METRIC_SNAPSHOT_ENABLED", "1") != "0"

@@ -177,7 +177,28 @@ def init_db():
         c.execute(
             "CREATE INDEX IF NOT EXISTS idx_webhook_events_created ON webhook_events(created_at)"
         )
-
+        # Phase 3.2：metrics snapshots（persisted aggregated metrics，每小時 + 每日）
+        c.execute(
+            """CREATE TABLE IF NOT EXISTS metrics_snapshots (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                bucket TEXT NOT NULL DEFAULT 'hourly',
+                ts TEXT NOT NULL,
+                total_requests INTEGER NOT NULL DEFAULT 0,
+                success_count INTEGER NOT NULL DEFAULT 0,
+                failure_count INTEGER NOT NULL DEFAULT 0,
+                tokens_total INTEGER NOT NULL DEFAULT 0,
+                cost_usd REAL NOT NULL DEFAULT 0.0,
+                latency_avg_ms REAL NOT NULL DEFAULT 0.0,
+                latency_p50 REAL NOT NULL DEFAULT 0.0,
+                latency_p95 REAL NOT NULL DEFAULT 0.0,
+                by_key_json TEXT NOT NULL DEFAULT '[]',
+                by_provider_json TEXT NOT NULL DEFAULT '[]'
+            )"""
+        )
+        c.execute(
+            "CREATE INDEX IF NOT EXISTS idx_metrics_snapshots_bucket_ts "
+            "ON metrics_snapshots(bucket, ts)"
+        )
 
 def _add_col(c, table, col, definition):
     cols = [r["name"] for r in c.execute(f"PRAGMA table_info({table})").fetchall()]
@@ -448,6 +469,100 @@ def export_events(limit: int = 500) -> str:
     for r in rows:
         writer.writerow({k: r.get(k, "") for k in ["id", "ts", "event", "key_id", "provider", "model", "status", "category", "agent_id"]})
     return buf.getvalue()
+
+
+
+def write_snapshot(bucket: str, ts_iso: str, snap: dict) -> int:
+    """Persist one metrics snapshot row. Returns rowid."""
+    by_key_raw = snap.get("by_key", {})
+    by_key_list = [{"key": k, **v} for k, v in by_key_raw.items()]
+    by_prov_raw = snap.get("by_provider", {})
+    by_prov_list = [{"provider": k, **v} for k, v in by_prov_raw.items()]
+    with _conn() as c:
+        c.execute(
+            """INSERT INTO metrics_snapshots
+               (bucket, ts, total_requests, success_count, failure_count,
+                tokens_total, cost_usd, latency_avg_ms, latency_p50, latency_p95,
+                by_key_json, by_provider_json)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                bucket, ts_iso,
+                snap.get("total_requests", 0),
+                snap.get("success_count", 0),
+                snap.get("failure_count", 0),
+                snap.get("tokens", {}).get("total", 0),
+                snap.get("cost_usd", 0.0),
+                snap.get("latency_ms", {}).get("avg", 0.0),
+                snap.get("latency_ms", {}).get("p50", 0.0),
+                snap.get("latency_ms", {}).get("p95", 0.0),
+                __import__("json").dumps(by_key_list, ensure_ascii=False),
+                __import__("json").dumps(by_prov_list, ensure_ascii=False),
+            ),
+        )
+        return c.execute("SELECT last_insert_rowid()").fetchone()[0]
+
+
+def prune_snapshots(max_hourly_days: int = 7, max_daily_days: int = 90) -> int:
+    """Delete expired hourly/daily rows. Returns deleted count."""
+    import datetime as _dt
+    now = _dt.datetime.now(_dt.timezone.utc)
+    cutoff_h = (now - _dt.timedelta(days=max_hourly_days)).isoformat()
+    cutoff_d = (now - _dt.timedelta(days=max_daily_days)).isoformat()
+    with _conn() as c:
+        h = c.execute("DELETE FROM metrics_snapshots WHERE bucket='hourly' AND ts <?", (cutoff_h,)).rowcount
+        d = c.execute("DELETE FROM metrics_snapshots WHERE bucket='daily' AND ts <?", (cutoff_d,)).rowcount
+        return h + d
+
+
+def get_metrics_history(window: str = "7d", granularity: str = "daily"):
+    """Return historical metrics rows from metrics_snapshots.
+
+    Args:
+        window: "24h" | "7d" | "30d"
+        granularity: "hourly" or "daily"
+
+    Returns dict:
+        window, granularity, since_iso, data: [ {ts, total_requests, success_count, failure_count,
+                                                 tokens_total, cost_usd, latency_avg_ms,
+                                                 latency_p50, latency_p95, by_key, by_provider}, ... ]
+    """
+    import time as _time, datetime as _dt
+    now_ts = _time.time()
+    if window == "24h":
+        since_ts = now_ts - 86400
+    elif window == "30d":
+        since_ts = now_ts - 30 * 86400
+    else:
+        since_ts = now_ts - 7 * 86400
+    since_iso = _dt.datetime.fromtimestamp(since_ts, tz=_dt.timezone.utc).isoformat()
+    with _conn() as c:
+        rows = c.execute(
+            """SELECT bucket, ts, total_requests, success_count, failure_count,
+                      tokens_total, cost_usd, latency_avg_ms, latency_p50, latency_p95,
+                      by_key_json, by_provider_json
+               FROM metrics_snapshots
+               WHERE ts >= ? AND bucket = ?
+               ORDER BY ts ASC""",
+            (since_iso, granularity),
+        ).fetchall()
+    data = []
+    for r in rows:
+        data.append({
+            "bucket": r["bucket"],
+            "ts": r["ts"],
+            "total_requests": r["total_requests"],
+            "success_count": r["success_count"],
+            "failure_count": r["failure_count"],
+            "tokens_total": r["tokens_total"],
+            "cost_usd": round(r["cost_usd"], 6),
+            "latency_avg_ms": round(r["latency_avg_ms"], 2),
+            "latency_p50": round(r["latency_p50"], 2),
+            "latency_p95": round(r["latency_p95"], 2),
+            "by_key": __import__("json").loads(r["by_key_json"]),
+            "by_provider": __import__("json").loads(r["by_provider_json"]),
+        })
+    return {"window": window, "granularity": granularity, "since_iso": since_iso, "data": data}
+
 
 
 def export_metrics() -> str:
@@ -946,6 +1061,7 @@ def resolve_agent_token(plaintext: str) -> Optional[int]:
 SCOPES: set = {
     "health:read",
     "metrics:read",
+    "metrics:write",
     "dashboard:read",
     "budget:read",
     "agents:read",
@@ -959,6 +1075,7 @@ ADMIN_SCOPES: set = set(SCOPES)
 READONLY_SCOPES: set = {
     "health:read",
     "metrics:read",
+    "metrics:write",
     "dashboard:read",
     "budget:read",
     "agents:read",
