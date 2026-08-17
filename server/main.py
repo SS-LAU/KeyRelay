@@ -580,7 +580,9 @@ def _deliver_webhook(sub: dict, event: str, payload) -> dict:
     status = None
     try:
         sig = hmac.new(sub["secret"].encode(), body.encode(), hashlib.sha256).hexdigest()
-        with httpx.Client(trust_env=False, timeout=5.0, follow_redirects=False) as cli:
+        verify_tls = getattr(config, "VERIFY_UPSTREAM_TLS", True)
+        with httpx.Client(trust_env=False, timeout=5.0, follow_redirects=False,
+                          verify=verify_tls) as cli:
             r = cli.post(url, content=body.encode("utf-8"),
                          headers={"Content-Type": "application/json",
                                    "X-KeyRelay-Event": event,
@@ -969,7 +971,8 @@ class CredRoutingReq(BaseModel):
 
 
 @app.patch("/api/vault/{cid}")
-def api_vault_routing_update(request: Request, cid: int, req: CredRoutingReq, dek: bytes = Depends(_auth)):
+def api_vault_routing_update(request: Request, cid: int, req: CredRoutingReq, dek: bytes = Depends(_auth),
+                             background: BackgroundTasks = None):
     """只改路由相關欄（priority / weight），唔掂 name/secret/models 等其他欄位。
     專畀 dashboard「憑證庫」嘅即時編輯，避免 require 全 CredReq 而掟走其他值。"""
     if not _owns(cid, request.state.uid, request.state.role):
@@ -982,6 +985,8 @@ def api_vault_routing_update(request: Request, cid: int, req: CredRoutingReq, de
         raise HTTPException(status_code=400, detail="weight 最少 1")
     db.set_cred_routing(cid, req.priority, req.weight)
     engine.refresh_pool(dek)
+    if background is not None:
+        background.add_task(_safe_discover, dek, cid)
     return {"ok": True, "priority": req.priority, "weight": req.weight}
 
 

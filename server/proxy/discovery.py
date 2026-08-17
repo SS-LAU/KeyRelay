@@ -17,6 +17,8 @@ from typing import Any
 
 import httpx
 
+import server.config as _cfg
+
 # Provider signature patterns：
 # - openai / custom：GET {base}/v1/models 返 {"data": [{"id": "..."}]}
 # - anthropic：冇 /v1/models 公開 endpoint，靠 POST /v1/messages 探得到 4xx 確認 reachable
@@ -42,7 +44,8 @@ def _probe_openai(base: str, secret: str, timeout: float = _DEFAULT_TIMEOUT) -> 
         headers["Authorization"] = f"Bearer {secret}"
     t0 = time.monotonic()
     try:
-        with httpx.Client(trust_env=False, timeout=timeout, follow_redirects=False) as cli:
+        with httpx.Client(trust_env=False, timeout=timeout, follow_redirects=False,
+                         verify=_cfg.VERIFY_UPSTREAM_TLS) as cli:
             r = cli.get(url, headers=headers)
     except httpx.HTTPError as e:
         return {"ok": False, "kind": "openai", "error": f"connect failed: {type(e).__name__}", "latency_ms": None}
@@ -79,7 +82,8 @@ def _probe_anthropic(base: str, secret: str, timeout: float = _DEFAULT_TIMEOUT) 
     body = {"model": "claude-3-5-haiku-20241022", "max_tokens": 1, "messages": [{"role": "user", "content": "x"}]}
     t0 = time.monotonic()
     try:
-        with httpx.Client(trust_env=False, timeout=timeout, follow_redirects=False) as cli:
+        with httpx.Client(trust_env=False, timeout=timeout, follow_redirects=False,
+                         verify=_cfg.VERIFY_UPSTREAM_TLS) as cli:
             r = cli.post(url, headers=headers, json=body)
     except httpx.HTTPError as e:
         return {"ok": False, "kind": "anthropic", "error": f"connect failed: {type(e).__name__}", "latency_ms": None}

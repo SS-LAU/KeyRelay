@@ -58,3 +58,8 @@ os.makedirs(DATA_DIR, exist_ok=True)
 # Phase 3.2：metrics snapshot 排程（每小時 persist in-memory metrics；disable=0 可關）
 METRIC_SNAPSHOT_INTERVAL = float(os.environ.get("KEYRELAY_METRIC_SNAPSHOT_INTERVAL", "3600"))
 METRIC_SNAPSHOT_ENABLED = os.environ.get("KEYRELAY_METRIC_SNAPSHOT_ENABLED", "1") != "0"
+
+# Upstream TLS verification（SECURITY.md T7）：同一個 flag 控制所有上游 httpx client
+#   True  → 驗證 upstream TLS certificate（default，防止 MITM）
+#   False → 跳過驗證（僅用於 local mock / 自簽 cert 測試環境）
+VERIFY_UPSTREAM_TLS = os.environ.get("KEYRELAY_VERIFY_UPSTREAM_TLS", "1") != "0"

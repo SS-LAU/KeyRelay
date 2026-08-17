@@ -168,12 +168,14 @@ class ProviderAdapter(abc.ABC):
     async def health_check(self, secret: str, base_url: str, client: "httpx.AsyncClient | None" = None):
         # Milestone A 先用輕量探測；完整 health 喺 B7。返回 dict。client 可注入（測試用）。
         import httpx
+        import server.config as _cfg
         path, headers, _ = self.serialize_request(
             NormalizedRequest(model=self.default_models()[0], messages=[{"role": "user", "content": "hi"}]),
             secret,
         )
         own = client is None
-        c = client or httpx.AsyncClient(base_url=base_url, timeout=8, verify=True)
+        c = client or httpx.AsyncClient(base_url=base_url, timeout=8,
+                                        verify=_cfg.VERIFY_UPSTREAM_TLS, trust_env=False)
         try:
             r = await c.post(path, headers=headers, json={"model": self.default_models()[0],
                                                          "messages": [{"role": "user", "content": "hi"}], "max_tokens": 1})

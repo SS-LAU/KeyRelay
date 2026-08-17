@@ -105,7 +105,9 @@ def make_client(provider: str) -> httpx.AsyncClient:
     base = config.OPENAI_BASE_URL if provider == "openai" else config.ANTHROPIC_BASE_URL
     # trust_env=False → 唔繼承環境 HTTP_PROXY/HTTPS_PROXY，
     # 避免用家機嘅死 proxy（如 127.0.0.1:52798）攔截上游 call（根治 demo 地雷）
-    return httpx.AsyncClient(base_url=base, timeout=config.PROXY_TIMEOUT, verify=True, trust_env=False)
+    # verify 由 config.VERIFY_UPSTREAM_TLS 控制（env KEYRELAY_VERIFY_UPSTREAM_TLS）
+    return httpx.AsyncClient(base_url=base, timeout=config.PROXY_TIMEOUT,
+                             verify=config.VERIFY_UPSTREAM_TLS, trust_env=False)
 
 
 def proxy_metrics() -> dict:
