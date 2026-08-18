@@ -210,6 +210,22 @@ async def origin_guard(request: Request, call_next):
     return await call_next(request)
 
 
+@app.middleware("http")
+async def csp_header_middleware(request: Request, call_next):
+    """Content-Security-Policy：所有 /api/* 回應統一加 CSP header，降低 dashboard XSS 風險。"""
+    response = await call_next(request)
+    if request.url.path.startswith("/api"):
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self';"
+            " script-src 'self' 'unsafe-inline';"
+            " style-src 'self' 'unsafe-inline';"
+            " img-src 'self' data:; "
+            " connect-src 'self' https://127.0.0.1:18317; "
+            " frame-ancestors 'none';"
+        )
+    return response
+
+
 def _auth(request: Request) -> bytes:
     """驗證人類 JWT（Phase 2D-1），返 DEK（bytes）。身份放 request.state.uid / request.state.role。
 
