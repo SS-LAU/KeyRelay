@@ -415,6 +415,15 @@ tr.flash td{animation:flash 1.6s ease}
           </table>
         </div>
 
+        <!-- Check-in 狀態 -->
+        <div class="shead"><h2>Check-in 狀態</h2><span class="count" id="checkin-count">0 keys</span><span class="hint">來源 /api/health（check-in 間隔 / Miss 計數）</span></div>
+        <div class="tablewrap">
+          <table>
+            <thead><tr><th>名稱</th><th>Provider</th><th>最後 check-in</th><th>Miss 計數</th><th>健康</th></tr></thead>
+            <tbody id="checkin-body"></tbody>
+          </table>
+        </div>
+
         <!-- Budget monitoring -->
         <div class="shead"><h2>額度監控</h2><span class="count" id="budget-count">0 keys</span><span class="hint">來源 /api/budget（per-key 每日 cost 上限 + 已用，超額即停用）</span></div>
         <div class="tablewrap">

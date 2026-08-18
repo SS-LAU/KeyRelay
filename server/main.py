@@ -39,11 +39,12 @@ if db.is_setup() and db.get_proxy_token_hash() is None:
     _, h = crypto.gen_proxy_token()
     db.set_proxy_token_hash(h)
 
-# Phase 2：background loops（健康檢查 + agent 自動掃描）
+# Phase 2：background loops（健康檢查 + agent 自動掃描 + check-in）
 _health_task = None
 _last_scheduled_check = 0.0
 _agent_scan_task = None
 _last_agent_scan = 0.0
+_checkin_task = None
 
 
 @asynccontextmanager
@@ -80,6 +81,25 @@ async def _health_check_loop() -> None:
         global _last_scheduled_check
         _last_scheduled_check = time.time()
         await asyncio.sleep(config.HEALTH_CHECK_INTERVAL)
+
+
+async def _checkin_loop() -> None:
+    """Phase 5：每 CHECKIN_INTERVAL 秒對所有 key 進行 check-in。
+
+    設計邊界：
+    - 重用現有 probe_all 邏輯（透過健康檢查結果推導 check-in 狀態）
+    - 健康檢查通過 → last_checkin_at 更新為現在，miss 歸零
+    - 探活失敗 → checkin_miss_count +1；達到 KEY_CHECKIN_THRESHOLD 觸發標記離線
+    - 週期： CHECKIN_INTERVAL（預設 300s），較健康檢查（30s）寬鬆，減少網絡抖動誤判
+    """
+    import server.proxy.engine as _engine
+    import asyncio
+    while True:
+        try:
+            await _engine.POOL.probe_all()
+        except Exception:
+            pass
+        await asyncio.sleep(config.CHECKIN_INTERVAL)
 
 
 async def _agent_scan_loop() -> None:
@@ -750,15 +770,36 @@ def api_dashboard(_ctx=Depends(_require_scope("dashboard:read"))):
 @app.get("/api/health")
 def api_health(_ctx=Depends(_require_scope("health:read"))):
     # B3 Health snapshot（observability / E2E 觀察）。內部態用 HealthState enum，唔用 emoji。
-    return {
+    # Phase 5：加入 check-in 狀態
+    hs = engine.POOL.health_summary()
+    result = {
         "proxy_ready": engine.proxy_ready(),
-        "count": len(engine.POOL.health_summary()),
-        "keys": engine.POOL.health_summary(),
+        "count": len(hs),
+        "keys": hs,
         "last_scheduled_check": _last_scheduled_check,
         "scheduler_running": bool(_health_task and not _health_task.done()),
         "last_agent_scan": _last_agent_scan,
         "agent_scanner_running": bool(_agent_scan_task and not _agent_scan_task.done()),
     }
+    # 加入每個 key 的 check-in 統計（若 CHECKIN_ENABLED 開啟）
+    if config.CHECKIN_ENABLED:
+        result["checkin"] = {
+            "enabled": True,
+            "interval": config.CHECKIN_INTERVAL,
+            "threshold": config.KEY_CHECKIN_THRESHOLD,
+            "keys": [
+                {
+                    "key_id": k["key_id"],
+                    "name": k["name"],
+                    "provider": k["provider"],
+                    "last_checkin_at": k.get("last_checkin_at", 0),
+                    "checkin_miss_count": k.get("checkin_miss_count", 0),
+                    "healthy": k.get("last_probe_ok", None),
+                }
+                for k in hs
+            ],
+        }
+    return result
 
 
 @app.get("/api/metrics")

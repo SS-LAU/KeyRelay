@@ -83,6 +83,9 @@ class Key:
     # ---- 排程探活（Phase 2：30s scheduler 寫，唔係 traffic）----
     last_probe_at: float = 0.0                   # epoch 秒，上次探活時間
     last_probe_ok: Optional[bool] = None         # None=未探過 / True=reachable / False=dead
+    # ---- Phase 5：自動簽到（check-in）狀態 -----
+    last_checkin_at: float = 0.0                 # epoch 秒，上次 check-in 時間
+    checkin_miss_count: int = 0                  # 連續 Miss check-in 計數
     # ---- Phase 2.5-ext：endpoint discovery + pricing ----
     endpoint_base_url: str = ""
     endpoint_kind: str = ""                      # openai / anthropic / google / custom（discover 結果）
@@ -337,6 +340,7 @@ class KeyPool:
         - 無 key / 無 base url → 空操作（唔開 network client）。
         - 並發探活（asyncio.gather）+ 共用 trust_env=False client（避開 HTTP_PROXY）。
         - 單個 key 探活失敗唔影響其他 key；caller（scheduler）包整體 try。
+        - 當 CHECKIN_ENABLED 開啟時，同步更新 last_checkin_at 並檢查 miss threshold。
         """
         from . import provider as P
         targets = [
@@ -373,6 +377,17 @@ class KeyPool:
                 fail_n += 1
                 k.last_error = str(res.get("error") or res)[:200]
                 k.last_error_at = now
+            # Phase 5：check-in 更新（同步 last_checkin_at + miss 閾值檢查）
+            if config.CHECKIN_ENABLED:
+                if ok:
+                    k.checkin_miss_count = 0
+                    k.last_checkin_at = now
+                else:
+                    k.checkin_miss_count += 1
+                    if k.checkin_miss_count >= config.KEY_CHECKIN_THRESHOLD:
+                        # 超過閾值 → 標記離線 / cooldown
+                        await POOL.mark_disabled(k.id, reason="checkin_miss_threshold")
+                    k.last_checkin_at = now - config.CHECKIN_INTERVAL  # simulate missed
         return {"probed": len(targets), "ok": ok_n, "fail": fail_n}
 
 

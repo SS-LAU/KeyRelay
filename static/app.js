@@ -135,6 +135,10 @@ async function loadDashboard() {
  el("proxy-status").textContent = ready ? "PROXY READY" : "LOCKED";
  el("proxy-status").className = "st " + (ready ? "st--active" : "st--danger");
  el("health-key-count").textContent = health.count ?? 0;
+    // Phase 5：渲染 Check-in 表格行
+    if (health.checkin && health.checkin.enabled) {
+        renderCheckinKeys(health.checkin.keys);
+    }
  } catch (e) { el("proxy-status").textContent = "—"; }
 
  try {

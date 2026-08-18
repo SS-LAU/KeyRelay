@@ -63,3 +63,11 @@ METRIC_SNAPSHOT_ENABLED = os.environ.get("KEYRELAY_METRIC_SNAPSHOT_ENABLED", "1"
 #   True  → 驗證 upstream TLS certificate（default，防止 MITM）
 #   False → 跳過驗證（僅用於 local mock / 自簽 cert 測試環境）
 VERIFY_UPSTREAM_TLS = os.environ.get("KEYRELAY_VERIFY_UPSTREAM_TLS", "1") != "0"
+
+# Phase 5：自動簽到（心跳/存活檢測）
+#   CHECKIN_ENABLED  → 啟用/關閉 check-in 週期探活（預設開啟）
+#   CHECKIN_INTERVAL → check-in 間隔（秒），預設 300s（5 分鐘），較健康檢查寬鬆
+#   KEY_CHECKIN_THRESHOLD → 連續 Miss N 次 check-in 才標 stale/offline，避免單次網絡抖動誤判
+CHECKIN_ENABLED = os.environ.get("KEYRELAY_CHECKIN_ENABLED", "1") != "0"
+CHECKIN_INTERVAL = float(os.environ.get("KEYRELAY_CHECKIN_INTERVAL", "300"))
+KEY_CHECKIN_THRESHOLD = int(os.environ.get("KEYRELAY_CHECKIN_THRESHOLD", "3"))
