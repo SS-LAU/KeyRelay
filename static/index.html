@@ -395,16 +395,15 @@ tr.flash td{animation:flash 1.6s ease}
           </div>
 
         <!-- Price compare (Phase 3.1) -->
-        <div class="shead"><h2>比價參考</h2><span class="hint">來源 /api/price-compare · prompt 1K + completion 500 之 USD 預估</span</div>
+        <div class="shead"><h2>比價參考</h2><span class="hint">來源 /api/price-compare · prompt 1K + completion 500 之 USD 預估</span></div>
         <div class="grid">
           <div class="panel span12" id="m-pricecmp">
-            <div class="pk">同樣 prompt，邊個 model 最平？ <span id="pc-cheapest" class="hint</span</div>
+            <div class="pk">同樣 prompt，邊個 model 最平？ <span id="pc-cheapest" class="hint"></span></div>
             <div class="tablewrap" style="margin-top:8px"><table>
-              <thead><tr><th>Model</th><th>In/1K</th><th>Out/1K</th><th>預估 USD</th><th>Providers</th><th>Context</th><th>Latency (avg</th</tr</thead>
-              <tbody id="pc-body"><tr><td colspan="7" style="text-align:center;color:var(--txt-3);padding:14px">載入中…</td></tr</tbody>
-           </table</div>
-         </div>
-       </div>
+              <thead><tr><th>Model</th><th>In/1K</th><th>Out/1K</th><th>預估 USD</th><th>Providers</th><th>Context</th><th>Latency (avg)</th></tr></thead>
+              <tbody id="pc-body"><tr><td colspan="7" style="text-align:center;color:var(--txt-3);padding:14px">載入中…</td></tr></tbody>
+            </table></div>
+          </div>
         </div>
 
         <!-- Provider-key health grid -->
@@ -841,22 +840,34 @@ async function renderPriceCompare(){
   if(!body) return;
   try{
     const r = await api('GET','/api/price-compare?prompt_tokens=1000&completion_tokens=500');
-    if(!r || !r.models){ body.innerHTML='<tr><td colspan="7" style="text-align:center;color:var(--txt-3)">冇數據</td></tr>'; return; }
+    if(!r || !Array.isArray(r.models)){ 
+      body.innerHTML='<tr><td colspan="7" style="text-align:center;color:var(--txt-3)">冇數據</td></tr>'; 
+      return; 
+    }
     const fmt = v => v==null?'—':(v<0.001?(v*1e6).toFixed(2)+'μ':v<1?'$'+v.toFixed(5):'$'+v.toFixed(4));
+    const fmtCtx = v => {
+      if(v==null || v===0) return '—';
+      try { return Number(v).toLocaleString(); }
+       catch(e) { return String(v); }
+    };
     const fmtLat = v => v==null?'<span class="hint">— 未實測</span>':Math.round(v)+' ms';
     body.innerHTML = r.models.slice(0,15).map(m=>`
       <tr>
         <td><code>${m.id}</code></td>
-        <td>$${m.input_per_1k.toFixed(5)}</td>
-        <td>$${m.output_per_1k.toFixed(5)}</td>
+        <td>$${(m.input_per_1k ?? 0).toFixed(5)}</td>
+        <td>$${(m.output_per_1k ?? 0).toFixed(5)}</td>
         <td><b>${fmt(m.est_cost)}</b></td>
-        <td>${m.providers.map(p=>'<span class="tag">'+p+'</span>').join(' ')}</td>
-        <td>${m.context ? m.context.toLocaleString() : '—'}</td>
+        <td>${Array.isArray(m.providers)?m.providers.map(p=>'<span class="tag">'+p+'</span>').join(' '):'—'}</td>
+        <td>${fmtCtx(m.context_length ?? m.context ?? 0)}</td>
         <td>${fmtLat(m.latency_avg_ms)}</td>
-     </tr>`).join('');
+      </tr>`).join('');
     const cheap = $('#pc-cheapest');
-    if(cheap && r.cheapest){ cheap.textContent = '最平：' + r.cheapest + (r.fastest?'  ·  fastest provider：'+r.fastest:''); }
-  }catch(e){ body.innerHTML='<tr><td colspan="7" style="text-align:center;color:var(--bad)">載入失敗：'+String(e)+'</td></tr>'; }
+    if(cheap && r.cheapest){
+      cheap.textContent = '最平：' + r.cheapest + (r.fastest?' ·  fastest：'+r.fastest:'');
+    }
+  }catch(e){
+    body.innerHTML='<tr><td colspan="7" style="text-align:center;color:var(--danger)">載入失敗：'+String(e)+'</td></tr>';
+  }
 }
 
 /* ---------- 渲染：憑證健康表 ---------- */
