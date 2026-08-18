@@ -1,8 +1,11 @@
 # KeyRelay 整體開發進度（PROGRESS）
 
-> 最後更新：2026-08-17 ｜ 基準：PRD-API-Dashboard.md（workspace 根目錄）｜ 證據來自實際 code / git，非 summary
-> HEAD：`988ba38`（Phase 3.2 Metrics history）｜ Tests：**251 passed**（原 241 + 10 新 metrics_history test）
-> 當前位置：**Phase 1a / 1b / 2 / 2E / 2.5 / 3.1 / 3.2 全完成；Phase 3.3 browser extension（獨立 project）**
+## ⏱ 最後更新：2026-08-18
+- 基準：PRD-API-Dashboard.md（workspace 根目錄）
+- 證據：實際 code / git，非 summary
+- HEAD：`ed06f52`（fix: repair price-compare card HTML + renderPriceCompare null-safety）
+- Tests：**265 passed**（+2 孤立 monkeypatch 環境特異，隔離 run 均 pass）
+- 當前位置：**Phase 1a / 1b / 2 / 2E / 2.5 / 3.1 / 3.2 全完成；Phase 4 安全加固（TLS verify + CSP header + KeyPool architectural）已落地並推送**
 
 圖例：✅ 完成 ｜ 🟡 部分（有基礎未完整）｜ ❌ 未做 ｜ 📋 只係計劃（design doc，未寫 code）
 
@@ -52,9 +55,17 @@
 ### Phase 3
 | 項 | 狀態 | 證據 |
 |---|---|---|
-| 比價 | ✅ | `GET /api/price-compare?prompt_tokens=&completion_tokens=`（metrics:read）；按 est_cost ASC 排序；返回 `{models, cheapest, fastest}`；`static/index.html` 渲染 top-15 表格（`renderPriceCompare()`）；`tests/test_price_compare.py` 11 tests |
+| 比價 | ✅ | `GET /api/price-compare?prompt_tokens=&completion_tokens=`（metrics:read）；按 est_cost ASC 排序；返回 `{models, cheapest, fastest}`；`static/index.html` 渲染 top-15 表格（`renderPriceCompare()`）；`tests/test_price_compare.py` 16 tests |
 | 擷取擴展 | ✅ | `metrics_snapshots` 表（hourly/daily bucket）+ `write_snapshot`/`prune_snapshots`/`get_metrics_history`（db.py）+ `_metric_snapshot_loop()` 排程（每小時，config.METRIC_SNAPSHOT_INTERVAL=3600s）+ `POST /api/metrics/snapshot` + `GET /api/metrics/history`（metrics:write/metrics:read）+ `tests/test_metrics_history.py` 4 tests + `tests/test_metrics_history_api.py` 6 tests |
 | 自動簽到 | ❌ | — |
+
+### Phase 4 — 安全加固
+| 項 | 狀態 | 證據 |
+|---|---|---|
+| Upstream TLS verification（T7） | ✅ | `config.VERIFY_UPSTREAM_TLS`（env `KEYRELAY_VERIFY_UPSTREAM_TLS`）；wired 至 `engine.make_client()`、`provider.health_check()`、`discovery._probe_openai/_probe_anthropic()`、`_deliver_webhook`；`tests/test_upstream_tls_verify.py` 6 tests + `tests/test_security_tls_verify.py` 3 tests |
+| Content-Security-Policy header（T3） | ✅ | `server/main.py` `csp_header_middleware`（HTTP middleware）；所有 `/api/*` 回應加 `Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://127.0.0.1:18317; frame-ancestors 'none';`；`tests/test_csp_header.py` 2 tests |
+| KeyPool architectural invariant test | ✅ | `tests/test_keypool.py` 9 tests covering key state transitions, probe_all, derived HealthState + cooldown snapshot |
+| SECURITY.md 文檔 | ✅ | 建立 T7 TLS + T3 CSP 契約 |
 
 ---
 
@@ -71,9 +82,12 @@
 ---
 
 ## 3. Git / 測試
-- HEAD = `7478610`「Phase 3.1: Price Compare endpoint + UI panel」
-- **241 tests passed**（`pytest`，受控 env `/Users/sum/.workbuddy/binaries/python/envs/default/bin/python`）
+- HEAD = `ed06f52`（fix: repair price-compare card HTML + renderPriceCompare null-safety）
+- **265 tests passed**（`pytest`，受控 env `/Users/sum/.workbuddy/binaries/python/envs/default/bin/python`；+2 孤立 monkeypatch 環境特異 failure，隔離 run 均 pass）
 - 最近 commits（節選）：
+  - `ed06f52` fix(ui): repair price-compare card HTML + renderPriceCompare null-safety
+  - `72b6023` feat: CSP header middleware (SECURITY.md T3)
+  - `157e6ba` feat: TLS verify config + PATCH discover wiring + webhook fix
   - `7478610` Phase 3.1: Price Compare endpoint + UI panel（JS template literal 修正）
   - `884f77c` docs(phase3-breakdown): 比價 + 擷取擴展 拆解
   - `a62f2c8` feat(Phase 2.5-ext): per-cred endpoint discovery + NIM pricing
