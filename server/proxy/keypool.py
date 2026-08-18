@@ -86,6 +86,8 @@ class Key:
     # ---- Phase 5：自動簽到（check-in）狀態 -----
     last_checkin_at: float = 0.0                 # epoch 秒，上次 check-in 時間
     checkin_miss_count: int = 0                  # 連續 Miss check-in 計數
+    # ---- Phase 6：警報去重 -----
+    notified_threshold: bool = False              # 是否已觸發過閾值警報
     # ---- Phase 2.5-ext：endpoint discovery + pricing ----
     endpoint_base_url: str = ""
     endpoint_kind: str = ""                      # openai / anthropic / google / custom（discover 結果）

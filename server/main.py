@@ -39,12 +39,13 @@ if db.is_setup() and db.get_proxy_token_hash() is None:
     _, h = crypto.gen_proxy_token()
     db.set_proxy_token_hash(h)
 
-# Phase 2：background loops（健康檢查 + agent 自動掃描 + check-in）
+# Phase 2：background loops（健康檢查 + agent 自動掃描 + check-in + notify）
 _health_task = None
 _last_scheduled_check = 0.0
 _agent_scan_task = None
 _last_agent_scan = 0.0
 _checkin_task = None
+_notify_task = None
 
 
 @asynccontextmanager
@@ -100,6 +101,44 @@ async def _checkin_loop() -> None:
         except Exception:
             pass
         await asyncio.sleep(config.CHECKIN_INTERVAL)
+
+async def _notify_loop() -> None:
+    """Phase 6：輪詢檢查所有 key 的 notify 狀態（備用機制）。
+
+    設計邊界：
+    - 每 HEALTH_CHECK_INTERVAL 檢查一次 key 是否已觸發警報閾值
+    - 透過靜態方法讀取 engine.POOL._keys 獲取當前 key 列表
+    - 避免與 probe_all 重疊：僅在 checkin_miss_count 達標但尚未發送過時觸發
+    """
+    import server.proxy.engine as _engine
+    import asyncio
+    while True:
+        try:
+            async for k in _engine.POOL._akeys():
+                if k.checkin_miss_count >= config.KEY_CHECKIN_THRESHOLD and not k.notified_threshold:
+                    # 模擬 probe_all 內的邏輯觸發 Webhook
+                    if config.NOTIFY_ENABLED and config.NOTIFY_WEBHOOK:
+                        import asyncio
+                        import httpx
+                        async def _send_notify():
+                            try:
+                                notify_payload = {
+                                    "key_id": k.id,
+                                    "key_name": k.name,
+                                    "provider": k.provider,
+                                    "miss_count": k.checkin_miss_count,
+                                    "reason": "checkin_miss_threshold",
+                                    "last_checkin_at": k.last_checkin_at,
+                                    "timestamp": __import__('time').time()
+                                }
+                                async with httpx.AsyncClient(timeout=10) as client:
+                                    await client.post(config.NOTIFY_WEBHOOK, json=notify_payload)
+                            except Exception:
+                                pass
+                        asyncio.create_task(_send_notify())
+        except Exception:
+            pass
+        await asyncio.sleep(config.HEALTH_CHECK_INTERVAL)
 
 
 async def _agent_scan_loop() -> None:

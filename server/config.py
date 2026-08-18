@@ -71,3 +71,13 @@ VERIFY_UPSTREAM_TLS = os.environ.get("KEYRELAY_VERIFY_UPSTREAM_TLS", "1") != "0"
 CHECKIN_ENABLED = os.environ.get("KEYRELAY_CHECKIN_ENABLED", "1") != "0"
 CHECKIN_INTERVAL = float(os.environ.get("KEYRELAY_CHECKIN_INTERVAL", "300"))
 KEY_CHECKIN_THRESHOLD = int(os.environ.get("KEYRELAY_CHECKIN_THRESHOLD", "3"))
+
+# Phase 6：警報系統
+#   NOTIFY_ENABLED  --- 啟用/關閉警報系統（預設 1）
+#   NOTIFY_WEBHOOK  --- Webhook URL（當 key 狀態變更時 POST 通知）
+#   NOTIFY_EMAIL    --- 郵件收件人（未來實裝）
+#   NOTIFY_CHANNELS --- 啟用的通知通道，逗號分隔：webhook,email
+NOTIFY_ENABLED = os.environ.get("KEYRELAY_NOTIFY_ENABLED", "1") != "0"
+NOTIFY_WEBHOOK = os.environ.get("KEYRELAY_NOTIFY_WEBHOOK", "")
+NOTIFY_EMAIL = os.environ.get("KEYRELAY_NOTIFY_EMAIL", "")
+NOTIFY_CHANNELS = os.environ.get("KEYRELAY_NOTIFY_CHANNELS", "webhook")
