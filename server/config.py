@@ -27,6 +27,11 @@ PROXY_TIMEOUT = 30.0
 PROXY_MAX_ATTEMPTS = 3                       # per-request retry budget（唔係全局 counter）
 PROXY_RETRY_BACKOFF_BASE = 0.1              # s，指數退避 base；設 0 可停用（測試用）
 PROXY_RETRY_BACKOFF_MAX = 2.0               # s，退避上限
+# Per-request 總體 deadline（橫跨所有 attempts + backoff）。
+# 預設 35s ＝ 略大於 PROXY_TIMEOUT=30s × 1 ＋ 退避，確保單一失敗 attempt 後
+# 唔會再 hang 兩輪 full timeout（30×3=90s 災難）。
+# 設 0 或負數 = 停用 deadline 檢查（用 PROXY_MAX_ATTEMPTS 自然停）。
+PROXY_TOTAL_DEADLINE = float(os.environ.get("KEYRELAY_PROXY_TOTAL_DEADLINE", "35"))
 PROXY_DEFAULT_COOLDOWN = 60.0               # s，upstream 無 Retry-After 時用（全局 fallback）
 # 各 provider 預設 cooldown（upstream 無 Retry-After 時用）；可日後按 provider 調整
 COOLDOWN_BY_PROVIDER = {"openai": 60.0, "anthropic": 90.0}

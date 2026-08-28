@@ -924,6 +924,138 @@ def api_vault_discover(request: Request, cid: int, dek: bytes = Depends(_auth)):
     return db.discover_cred(dek, cid)
 
 
+class ValidateReq(BaseModel):
+    """Pre-save 驗證用：未存檔嘅 key + endpoint。"""
+    secret: str = ""
+    endpoint: str = ""        # 用家提供嘅 API Base URL（寫唔寫 /v1 都得）
+    provider: str = "openai"
+    model: str = ""           # 可選：指定用邊個 model 做驗證；唔填＝自動試頭幾個
+
+
+@app.post("/api/vault/validate")
+def api_vault_validate(req: ValidateReq, dek: bytes = Depends(_auth)):
+    """Pre-save 驗證：用家提供 secret + endpoint → 直接 probe upstream，證明 key 200 + 拉真·模型列表。
+
+    用途：「新增 Key」modal 撳「測試」時先驗 key 掂唔掂、同埋拉到該帳號真正用得到嘅 model id。
+    特性：
+      - **唔寫 DB、唔需要 cid**（未存檔都可以測）
+      - **endpoint 正規化**：用家填 `.../v1` 都唔會變 `/v1/v1/models`
+      - **trust_env=False**：避開 local HTTP_PROXY 陷阱（KeyRelay 一貫做法）
+      - **verify=VERIFY_UPSTREAM_TLS**：符合 SECURITY.md T7
+    回傳：{ok, status, url, latency_ms, models[], error}
+    """
+    import time as _time
+    import httpx as _httpx
+    import server.config as _cfg
+
+    secret = (req.secret or "").strip()
+    if not secret:
+        return {"ok": False, "status": None, "url": "", "error": "請填 API Key / Token", "models": []}
+
+    endpoint = (req.endpoint or "").strip().rstrip("/")
+    if not endpoint:
+        # 冇填 endpoint → 用 provider 預設（同 discover_cred 一致）
+        prov = (req.provider or "openai").lower()
+        endpoint = (_cfg.ANTHROPIC_BASE_URL if prov == "anthropic" else _cfg.OPENAI_BASE_URL).rstrip("/")
+    # 正規化：剝走結尾 /v1（下面會自己 append /v1/models）
+    base = endpoint[:-3] if endpoint.endswith("/v1") else endpoint
+
+    # ---- Step 1：GET /v1/models 拎模型清單 ----
+    # ⚠️ 實測陷阱：NVIDIA 嘅 /v1/models 係「公開目錄」，壞 key 一樣返 200（2026-08-28 實測）。
+    #    所以「/models 200」只證明 endpoint 通，**唔證明 key 有效**。真正驗 key 要靠 Step 2。
+    url = base + "/v1/models"
+    headers = {"User-Agent": "KeyRelay/validate", "Authorization": f"Bearer {secret}"}
+    t0 = _time.monotonic()
+    models_status, models, models_err = None, [], ""
+    try:
+        with _httpx.Client(trust_env=False, timeout=8.0, follow_redirects=False,
+                           verify=_cfg.VERIFY_UPSTREAM_TLS) as cli:
+            r = cli.get(url, headers=headers)
+            models_status = r.status_code
+            if r.status_code == 200:
+                try:
+                    payload = r.json()
+                    data = payload.get("data", []) if isinstance(payload, dict) else []
+                    models = [m["id"] for m in data if isinstance(m, dict) and m.get("id")]
+                except Exception:
+                    models_err = "回應唔係 JSON（endpoint 可能唔係 OpenAI-compatible）"
+            else:
+                models_err = f"/v1/models 返 {r.status_code}"
+    except _httpx.HTTPError as e:
+        models_err = f"連唔到：{type(e).__name__}"
+
+    # ---- Step 2：auth probe —— POST /v1/chat/completions（先至真正證到 key 有冇效）----
+    # 實測（NVIDIA）：真 key → 200；壞 key → 403 "Authorization failed"。
+    # max_tokens=1 令成本／latency 極低，但足以分辨 401/403（key 錯）vs 200（key 掂）。
+    chat_url = base + "/v1/chat/completions"
+    candidates = [req.model] if (req.model or "").strip() else (models[:6] or [])
+    verified_model, auth_status, auth_err = "", None, ""
+    key_authenticated = False   # key 認證到（200，或 NVIDIA「not found for account」＝認到 account）
+    key_rejected = False        # 見到 401/403 → key 一定錯
+    for cand in candidates:
+        if not cand:
+            continue
+        body = {"model": cand, "messages": [{"role": "user", "content": "hi"}], "max_tokens": 1}
+        try:
+            with _httpx.Client(trust_env=False, timeout=20.0, follow_redirects=False,
+                               verify=_cfg.VERIFY_UPSTREAM_TLS) as cli:
+                rc = cli.post(chat_url, headers={**headers, "Content-Type": "application/json"}, json=body)
+            auth_status = rc.status_code
+        except _httpx.HTTPError as e:
+            auth_status, auth_err = None, f"連唔到：{type(e).__name__}"
+            continue
+        if auth_status == 200:
+            verified_model = cand
+            key_authenticated = True
+            auth_err = ""
+            break
+        detail = ""
+        try:
+            j = rc.json()
+            if isinstance(j, dict):
+                detail = j.get("detail") or ""
+                if not detail and isinstance(j.get("error"), dict):
+                    detail = j["error"].get("message", "")
+        except Exception:
+            detail = (rc.text or "")[:200]
+        if auth_status in (401, 403):
+            # 401/403 = key 一定錯，唔使再試其餘 candidates
+            key_rejected = True
+            auth_err = f"HTTP {auth_status}" + (f" — {detail}" if detail else "")
+            break
+        if auth_status == 404 and "account" in (detail or "").lower():
+            # NVIDIA：認到 account 但 model 唔屬佢 → 反面證明 key 本身係認證到嘅
+            key_authenticated = True
+            continue
+        if not auth_err:
+            auth_err = f"HTTP {auth_status}" + (f" — {detail}" if detail else "")
+
+    latency_ms = round((_time.monotonic() - t0) * 1000, 1)
+    ok = bool(verified_model)                       # 有 model 實測 200 先算「完全成功」
+    key_valid = key_authenticated and not key_rejected
+    if ok:
+        error = ""
+    elif key_rejected:
+        error = auth_err or "key 無效"
+    elif key_valid:
+        error = ("key 已認證（認到 account），但試過嘅 model 都唔屬呢個 account —— "
+                 "請喺模型清單揀返個你帳號有嘅 model 再測")
+    else:
+        error = auth_err or models_err or "驗證失敗"
+    return {
+        "ok": ok,
+        "key_valid": key_valid,       # key 係咪有效（唔一定有實測到 200 嘅 model）
+        "status": auth_status,        # 200 = 實測證明（最強證據）
+        "models_status": models_status,
+        "url": chat_url,
+        "models_url": url,
+        "latency_ms": latency_ms,
+        "models": models,
+        "verified_model": verified_model,   # 邊個 model 經實測證實可用
+        "error": error,
+    }
+
+
 @app.get("/api/providers/pricing-catalog")
 def api_pricing_catalog():
     """返 router.MODEL_CAPABILITIES 嘅 snapshot（UI 用嚟填 pricing override / 顯示參考定價）。
@@ -1238,6 +1370,17 @@ def api_agents_scan(dek: bytes = Depends(_auth)):
     return run_agent_scan_once()
 
 
+@app.get("/api/agents/scan-status")
+def api_agents_scan_status(dek: bytes = Depends(_auth)):
+    """回储掃描進度狀態：上次掃描時間、掃描間隔、正在掃描中。"""
+    return {
+        "last_scanned_at": _last_agent_scan if '_last_agent_scan' in dir() else 0,
+        "scan_interval": config.AGENT_SCAN_INTERVAL,
+        "enabled": config.AGENT_SCAN_ENABLED,
+        "scanning": _agent_scan_task is not None and not _agent_scan_task.done()
+    }
+
+
 @app.post("/api/agents")
 def api_agents_create(req: AgentReq, request: Request, dek: bytes = Depends(_auth)):
     if req.type not in ("codex", "claude_code", "opencode", "custom"):
@@ -1316,6 +1459,33 @@ def api_agent_token_status(aid: int, dek: bytes = Depends(_auth)):
     if not db.get_agent(aid):
         raise HTTPException(status_code=404, detail="agent 唔存在")
     return {"agent_id": aid, "exists": db.get_agent_token_hash(aid) is not None}
+
+
+@app.get("/api/agents/{aid}/model-list")
+def api_agent_model_list(aid: int, dek: bytes = Depends(_auth)):
+    """回傳 agent 已發現模型列表。"""
+    a = db.get_agent(aid)
+    if not a:
+        raise HTTPException(status_code=404, detail="agent 唔存在")
+    models = json.loads(a.get("discovered_models") or "[]")
+    return {"agent_id": aid, "name": a.get("name"), "models": models, "count": len(models)}
+
+
+@app.get("/api/agents/health-overview")
+def api_agents_health_overview(dek: bytes = Depends(_auth)):
+    """回储所有 agent 健康概覽：連接狀態、最後檢查時間、掃描狀態。"""
+    agents = db.list_agents_with_status()
+    total = len(agents)
+    healthy = sum(1 for a in agents if a["status"] in ("connected", "degraded"))
+    offline = sum(1 for a in agents if a["status"] == "offline")
+    pending = sum(1 for a in agents if a["status"] == "pending")
+    return {
+        "total": total,
+        "healthy": healthy,
+        "offline": offline,
+        "pending": pending,
+        "agents": agents
+    }
 
 
 # ---------- events（Phase 3）----------

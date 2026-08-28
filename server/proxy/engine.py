@@ -325,6 +325,9 @@ async def handle(provider: str, incoming_body: dict, client: httpx.AsyncClient |
     classifier = P.FailureClassifier()
     last_err: ProxyError | None = None
     _t0 = time.perf_counter()
+    # Phase 6：總體 deadline——橫跨所有 attempts + backoff，預防 PROXY_TIMEOUT × MAX_ATTEMPTS 級聯 hang。
+    _t0_total = _t0
+    _total_deadline = getattr(config, "PROXY_TOTAL_DEADLINE", 0.0)
 
     # Phase 2A: track failed key IDs for cross-provider fallback
     failed_key_ids: set[str] = set()
@@ -333,6 +336,14 @@ async def handle(provider: str, incoming_body: dict, client: httpx.AsyncClient |
     task_type = "reasoning" if "o1" in requested_model or "o3" in requested_model or "o4" in requested_model else "chat"
 
     while controller.can_attempt():
+        # Phase 6：總體 deadline 檢查——每一輪 retry 開頭先 check，超時即返 504 唔再 retry。
+        # 預防 PROXY_TIMEOUT=30s × PROXY_MAX_ATTEMPTS=3 = 90s 級聯 hang。
+        if _total_deadline > 0 and (time.perf_counter() - _t0_total) > _total_deadline:
+            last_err = ProxyError(504, f"total deadline {_total_deadline}s exceeded")
+            _log("total_deadline_exceeded", request_id=controller.request_id,
+                 attempt=controller.attempt, elapsed_ms=round((time.perf_counter() - _t0_total) * 1000, 2),
+                 deadline_s=_total_deadline)
+            break
         # Phase 2A: use Router for model+key selection
         rtr = _router.get_router()
         if rtr is None:
