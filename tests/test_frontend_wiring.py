@@ -1,0 +1,156 @@
+"""前端接線回歸測試（static/index.html）。
+
+背景（2026-08-28 實戰）：KeyRelay 出現「掣撳落冇反應」——
+原因係 inline `<script>` 引用嘅 element id 喺 HTML 入面**根本唔存在**
+（例如憑證 modal 嘅 `add-btn` / `cred-modal` / `c-secret` 全部缺失）。
+由於所有邏輯包喺一個 `DOMContentLoaded` closure 入面，
+任一行 `el('missing')` 得到 null → 掍 property 即 throw →
+**後面所有 handler 都綁唔到** → 成個 UI 嘅掣變死。
+
+呢組測試用靜態分析守住呢類 bug：
+  1. 憑證 新增/編輯 modal 需要嘅 element 全部存在
+  2. 前端真係會打 `/api/vault/validate`（測試 Key 嗰個 endpoint）
+  3. inline script 所有 `$('#id')` / `getElementById('id')` 都 resolve 到真 element
+  4. 憑證表新增掣有綁 click handler
+
+注意：`static/app.js` 係**死碼**（index.html 冇 load 佢），真正邏輯喺 inline script，
+所以呢組測試只針對 `static/index.html`。
+"""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[1]
+INDEX = REPO / "static" / "index.html"
+
+
+def _html() -> str:
+    assert INDEX.exists(), f"搵唔到 {INDEX}"
+    return INDEX.read_text(encoding="utf-8")
+
+
+def _inline_js(html: str) -> str:
+    """合併**所有** inline block 入面嘅 JS。
+
+    唔可以用 `re.search` 淨抽第一個：index.html 有 head 內嘅 FOUC 防閃 script
+    （主題預設值）等前置 block，淨抽第一個會睇唔到主邏輯，
+    令「掣有冇綁 handler」呢類斷言假失敗。
+    """
+    blocks = re.findall(r"<script>(.*?)</script>", html, re.S)
+    assert blocks, "index.html 搵唔到 inline <script>"
+    return "\n".join(blocks)
+
+
+def test_index_html_exists():
+    assert INDEX.exists()
+
+
+# 憑證 modal（含「測試」掣）需要嘅 element
+CRED_IDS = [
+    "add-btn",            # 憑證庫「＋ 新增 Key」掣
+    "cred-modal",         # modal 容器
+    "cred-modal-title",
+    "c-name", "c-cat", "c-tags", "c-secret", "c-endpoint", "c-expiry",
+    "cred-model-select",  # 模型下拉
+    "cred-test",          # 「測試」掣
+    "cred-test-result",   # 測試結果區
+    "cred-err", "cred-cancel", "cred-save",
+]
+
+
+@pytest.mark.parametrize("eid", CRED_IDS)
+def test_cred_modal_elements_exist(eid):
+    """憑證 modal 嘅 element 必須存在——缺一個就令成個 closure 掍錯。"""
+    html = _html()
+    assert f'id="{eid}"' in html, f"index.html 缺少 element id={eid}"
+
+
+def test_frontend_calls_validate_endpoint():
+    """前端要真係打 /api/vault/validate（證明 key 200 + 拉模型）。"""
+    js = _inline_js(_html())
+    assert "/api/vault/validate" in js, "inline script 冇呼叫 /api/vault/validate"
+
+
+def test_cred_modal_handlers_wired():
+    """新增掣 / 測試掣 / 儲存掣 都要有綁 handler。"""
+    js = _inline_js(_html())
+    for sel in ("#add-btn", "#cred-test", "#cred-save", "#cred-cancel", "#cred-modal"):
+        assert re.search(
+            r"\$\('" + re.escape(sel) + r"'\)\.addEventListener", js
+        ), f"{sel} 冇綁 addEventListener（掣會冇反應）"
+
+
+def test_all_selector_ids_resolve():
+    """inline script 所有$('#id')都要 resolve 到真 element——呢類 bug 嘅總防線。"""
+    html = _html()
+    js = _inline_js(html)
+    ids_html = set(re.findall(r'id="([^"]+)"', html))
+    refs = set(re.findall(r"\$\('#([^']+)'\)", js))
+    refs |= set(re.findall(r"getElementById\('([^']+)'\)", js))
+    # 只保留「純 id」——排除 'settings-form input[name="x"]' 呢類 CSS selector
+    refs = {r for r in refs if re.fullmatch(r"[A-Za-z0-9_-]+", r)}
+    missing = sorted(refs - ids_html)
+    assert not missing, (
+        "inline script 引用咗唔存在嘅 element id（會令 DOMContentLoaded closure "
+        f"掍錯 → 後續所有掣冇反應）：{missing}"
+    )
+
+
+def test_cred_modal_uses_hidden_attribute():
+    """modal 要用 `hidden` 屬性（配合 .modal[hidden]{display:none}），唔好淨係改 style.display。"""
+    html = _html()
+    assert '<div id="cred-modal" class="modal" hidden>' in html, \
+        "cred-modal 應該用 hidden 屬性做初始隱藏"
+
+
+# ---------------------------------------------------------------- 主題系統
+
+THEMES = ("github", "daylight", "cobalt")
+
+
+def test_all_three_themes_defined():
+    """三套主題都要有 CSS 定義，否則撳切換掣會變無樣式。"""
+    html = _html()
+    for t in THEMES:
+        assert f'[data-theme="{t}"]' in html, f"冇 [data-theme={t}] 嘅 CSS 區塊"
+
+
+def test_theme_blocks_only_override_colors():
+    """主題區塊只准覆寫顏色 token——結構 token（--r / --t / 字體）改咗會影響排版。"""
+    html = _html()
+    structural = ("--r:", "--r-lg:", "--t:", "--font-sans:", "--font-mono:")
+    for m in re.finditer(r'\[data-theme="([a-z]+)"\]\{(.*?)\}', html, re.S):
+        theme, body = m.group(1), m.group(2)
+        for s in structural:
+            assert s not in body, f"{theme} 主題唔應該改結構 token {s}"
+
+
+def test_theme_toggle_button_exists_and_wired():
+    """主題切換掣要存在（有 id）且 inline JS 有綁 click handler。"""
+    html, js = _html(), _inline_js(_html())
+    assert 'id="theme-btn"' in html, "頂欄冇主題切換掣"
+    assert "#theme-btn" in js, "theme-btn 冇喺 JS 入面 reference"
+
+
+def test_theme_persisted_to_localstorage():
+    """切主題要寫落 localStorage，否則 reload 會彈返預設。"""
+    js = _inline_js(_html())
+    assert "kr_theme" in js, "JS 冇用 kr_theme 呢個 key 做持久化"
+
+
+def test_fouc_guard_reads_theme_before_render():
+    """要有 head 內嘅前置 script 喺 render 前套用主題，否則會閃一下（FOUC）。"""
+    html = _html()
+    head = html.split("</head>")[0]
+    assert "kr_theme" in head, "head 入面要有讀 kr_theme 嘅 script（防 FOUC）"
+    assert "data-theme" in head, "head 要喺 render 前 set data-theme"
+
+
+def test_html_declares_default_theme():
+    """:root 之外要喺 <html> 聲明預設主題，否則未跑 JS 前冇主題。"""
+    html = _html()
+    assert re.search(r'<html[^>]*data-theme="(github|daylight|cobalt)"', html), \
+        "<html> 冇聲明預設 data-theme"

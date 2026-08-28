@@ -25,7 +25,11 @@ def test_write_snapshot_and_read_back(_reset):
         "by_key": {"1": {"name": "k1", "requests": 50, "success": 45, "failures": 5, "total_tokens": 400, "cost_usd": 0.0006}},
         "by_provider": {"openai": {"requests": 60, "success": 55, "failures": 5, "total_tokens": 500, "cost_usd": 0.0008}},
     }
-    rowid = db.write_snapshot(bucket="hourly", ts_iso="2026-08-17T00:00:00+00:00", snap=snap)
+    # 唔好用寫死日期（time bomb：過咗 7d window 個 test 就爆——實戰 2026-08-17 硬碼喺 8/24 之後就 fail）。
+    # 用而家時間，保證 snapshot 永遠喺 7d window 入面。
+    from datetime import datetime, timezone
+    rowid = db.write_snapshot(bucket="hourly",
+                              ts_iso=datetime.now(timezone.utc).isoformat(), snap=snap)
     assert rowid is not None
 
     hist = db.get_metrics_history(window="7d", granularity="hourly")

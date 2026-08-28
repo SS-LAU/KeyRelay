@@ -25,6 +25,16 @@ import server.proxy.budget as _budget
 import server.proxy.metrics as _metrics
 
 
+@pytest.fixture(autouse=True)
+def _restore_make_client():
+    """呢個檔好多 test 直接 `engine.make_client = lambda...` 做樁，
+    冇還原會洩漏去之後嘅 test（實戰：test_upstream_tls_verify 捉到 leaked stub
+    冇 forwarding verify/trust_env → TLS 測試假失敗）。autouse 保證每個 test 後還原。"""
+    orig = engine.make_client
+    yield
+    engine.make_client = orig
+
+
 def _transport(openai_status=200, anthropic_status=200, anthropic_text="anthropic-pong"):
     def handler(request):
         if request.url.path.endswith("/chat/completions"):
@@ -52,7 +62,7 @@ def _transport(openai_status=200, anthropic_status=200, anthropic_text="anthropi
 @pytest.fixture
 def cli():
     transport = _transport()
-    engine.make_client = lambda provider: httpx.AsyncClient(
+    engine.make_client = lambda provider, **kwargs: httpx.AsyncClient(
         transport=transport, base_url="http://mock")
     with TestClient(__import__("server.main", fromlist=["app"]).app,
                     base_url="http://127.0.0.1:18317") as c:
@@ -90,7 +100,7 @@ def _setup_and_keys(c, openai_models, anthropic_models):
 def test_cross_provider_fallback_non_stream():
     """OpenAI gpt-4o 失敗(429) → 跨去 Anthropic claude-sonnet-4-0，回應轉碼成 OpenAI 格式。"""
     transport = _transport(openai_status=429)
-    engine.make_client = lambda provider: httpx.AsyncClient(
+    engine.make_client = lambda provider, **kwargs: httpx.AsyncClient(
         transport=transport, base_url="http://mock")
     with TestClient(__import__("server.main", fromlist=["app"]).app,
                     base_url="http://127.0.0.1:18317") as c:
@@ -114,7 +124,7 @@ def test_cross_provider_fallback_non_stream():
 def test_cross_provider_fallback_stream():
     """跨 provider streaming：buffer + 轉碼成 OpenAI SSE，唔會漏 Anthropic 格式。"""
     transport = _transport(openai_status=429)
-    engine.make_client = lambda provider: httpx.AsyncClient(
+    engine.make_client = lambda provider, **kwargs: httpx.AsyncClient(
         transport=transport, base_url="http://mock")
     with TestClient(__import__("server.main", fromlist=["app"]).app,
                     base_url="http://127.0.0.1:18317") as c:
@@ -135,7 +145,7 @@ def test_cross_provider_fallback_stream():
 def test_cost_tracking_same_provider():
     """同 provider 成功都記 cost。"""
     transport = _transport()
-    engine.make_client = lambda provider: httpx.AsyncClient(
+    engine.make_client = lambda provider, **kwargs: httpx.AsyncClient(
         transport=transport, base_url="http://mock")
     with TestClient(__import__("server.main", fromlist=["app"]).app,
                     base_url="http://127.0.0.1:18317") as c:
@@ -155,7 +165,7 @@ def test_cost_tracking_same_provider():
 def test_budget_auto_disable():
     """set 低 budget，成功 request 後超額 → key 被 disable。"""
     transport = _transport(openai_status=429)  # openai 失敗，走 anthropic
-    engine.make_client = lambda provider: httpx.AsyncClient(
+    engine.make_client = lambda provider, **kwargs: httpx.AsyncClient(
         transport=transport, base_url="http://mock")
     with TestClient(__import__("server.main", fromlist=["app"]).app,
                     base_url="http://127.0.0.1:18317") as c:
@@ -192,7 +202,7 @@ def test_streaming_cost_tracking():
             return httpx.Response(200, content=body.encode(),
                                   headers={"Content-Type": "text/event-stream"})
         return httpx.Response(404)
-    engine.make_client = lambda provider: httpx.AsyncClient(
+    engine.make_client = lambda provider, **kwargs: httpx.AsyncClient(
         transport=httpx.MockTransport(sse_handler), base_url="http://mock")
     with TestClient(__import__("server.main", fromlist=["app"]).app,
                     base_url="http://127.0.0.1:18317") as c:
@@ -227,7 +237,7 @@ def test_streaming_budget_auto_disable():
             return httpx.Response(200, content=body.encode(),
                                   headers={"Content-Type": "text/event-stream"})
         return httpx.Response(404)
-    engine.make_client = lambda provider: httpx.AsyncClient(
+    engine.make_client = lambda provider, **kwargs: httpx.AsyncClient(
         transport=httpx.MockTransport(sse_handler), base_url="http://mock")
     with TestClient(__import__("server.main", fromlist=["app"]).app,
                     base_url="http://127.0.0.1:18317") as c:

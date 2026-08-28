@@ -32,6 +32,16 @@ import server.db as db
 db.init_db()
 import server.proxy.engine as engine
 
+
+@pytest.fixture(autouse=True)
+def _restore_make_client():
+    """呢個檔直接 `engine.make_client = lambda...` 做樁，冇還原會洩漏去之後嘅 test
+    （實戰：test_upstream_tls_verify 捉到 leaked stub 冇 forwarding verify/trust_env）。
+    autouse 保證每個 test 後還原。"""
+    orig = engine.make_client
+    yield
+    engine.make_client = orig
+
 from server.proxy.keypool import KeyPool, SelectionPolicy
 from server.proxy.router import Router
 
@@ -164,7 +174,7 @@ def _setup_keys(c, openai_models, anthropic_models):
 def test_engine_virtual_model_stays_same_provider():
     """E2E：請求 "gpt-4" → 解析 gpt-4o → 用 OpenAI（唔可以跨去 Anthropic）。"""
     transport = _transport()
-    engine.make_client = lambda provider: httpx.AsyncClient(
+    engine.make_client = lambda provider, **kwargs: httpx.AsyncClient(
         transport=transport, base_url="http://mock")
     with TestClient(__import__("server.main", fromlist=["app"]).app,
                     base_url="http://127.0.0.1:18317") as c:

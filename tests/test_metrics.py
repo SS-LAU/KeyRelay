@@ -297,8 +297,9 @@ test_request_count = test_metrics_basic_counts
 
 # ========== C3 Dashboard UI integration tests ==========
 def test_dashboard_static_files_served(client):
-    """C3-1: 靜態 assets（index.html / app.js / styles.css）被正确 serve。"""
-    for path in ["/", "/index.html", "/app.js", "/styles.css"]:
+    """C3-1: 靜態 assets（index.html / styles.css）被正确 serve。
+    （app.js 已刪除：死碼——index.html 冇 load 佢，真邏輯喺 inline script，見 CLAUDE.md）"""
+    for path in ["/", "/index.html", "/styles.css"]:
         r = client.get(path)
         assert r.status_code == 200, f"Missing static asset: {path} ({r.status_code})"
     # index.html 應有真·dashboard 標記（唔係舊原型）
