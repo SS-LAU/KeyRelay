@@ -5,7 +5,7 @@
 - SQLite 持久化（單檔 `data/vault.db`，非 memory store）
 - FastAPI lifespan 管理 background loops
 - `proxy_guard` + `origin_guard` 兩個 middleware（順序重要）
-- 靜態 SPA：`static/index.html`（真 app）+ `static/app.js`（舊，已棄用）
+- 靜態 SPA：`static/index.html`（真 app，所有邏輯喺 inline `<script>`；三套主題 github/daylight/cobalt）。`static/app.js` 死碼已刪（2026-08-28，git 歷史可取回）
 
 ## 關鍵約定
 - DEK 只存 memory（`UNLOCKED["dek"]`），lock 即清走

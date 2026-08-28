@@ -1,0 +1,675 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" data-theme="github">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>KeyRelay · 介面原型（Cobalt Vault 2.0 · GitHub Dark）</title>
+<style>
+/* ============================================================
+   KeyRelay · Cobalt Vault 2.0 — Design Tokens
+   Three themes ship as first-class equals:
+     github  (DEFAULT) — black bg, white-ish borders, blue accent
+     daylight            — light ops, for bright rooms
+     cobalt             — original teal "Cobalt Vault" identity
+   ============================================================ */
+:root{
+  /* Structural (theme-independent) */
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang TC","Noto Sans TC",Roboto,Helvetica,Arial,sans-serif;
+  --mono:ui-monospace,"SF Mono","JetBrains Mono",Menlo,Consolas,monospace;
+  --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:24px; --s6:28px; --s7:36px; --s8:48px; --s9:64px;
+  --r:7px; --r-lg:12px; --r-pill:99px;
+  --t-xs:11px; --t-sm:12.5px; --t-base:14px; --t-md:15px; --t-lg:18px; --t-xl:22px; --t-2xl:28px; --t-3xl:36px;
+  --side-w:236px;
+  --card-pad:18px 22px;
+  --row-y:12px;
+}
+[data-density="compact"]{--s3:8px;--s4:12px;--s5:16px;--s6:20px;--s7:26px;--row-y:10px;--card-pad:14px 17px}
+[data-density="comfortable"]{--s3:12px;--s4:16px;--s5:24px;--s6:28px;--s7:36px;--row-y:14px;--card-pad:20px 24px}
+
+/* ---- github (default) ---- */
+[data-theme="github"]{
+  --bg:#0d1117; --bg-2:#010409; --panel:#161b22; --panel-2:#1c2128; --panel-3:#21262d;
+  --line:rgba(255,255,255,.14); --line-2:rgba(255,255,255,.26);
+  --txt:#e6edf3; --txt-2:#9da7b3; --txt-3:#7d8590;
+  --signal:#58a6ff; --signal-2:#1f6feb; --signal-ink:#ffffff;
+  --signal-dim:rgba(88,166,255,.12); --signal-line:rgba(88,166,255,.40);
+  --ok:#3fb950; --warn:#d29922; --danger:#f85149; --info:#79c0ff;
+  --cipher:#ff7bac;
+  --ok-dim:rgba(63,185,80,.14); --warn-dim:rgba(210,153,34,.15); --danger-dim:rgba(248,81,73,.15); --info-dim:rgba(121,192,255,.13);
+  --shadow:0 10px 30px rgba(1,4,9,.6); --shadow-sm:0 4px 14px rgba(1,4,9,.5);
+  --ring:0 0 0 2px var(--bg),0 0 0 4px var(--signal);
+}
+/* ---- daylight ---- */
+[data-theme="daylight"]{
+  --bg:#eef2f7; --bg-2:#e4eaf1; --panel:#ffffff; --panel-2:#f4f7fb; --panel-3:#eaeff6;
+  --line:#d4dde8; --line-2:#c2cede;
+  --txt:#10202f; --txt-2:#3c4f62; --txt-3:#51677a;
+  --signal:#1f6feb; --signal-2:#0c8e78; --signal-ink:#ffffff;
+  --signal-dim:rgba(31,111,235,.10); --signal-line:rgba(31,111,235,.32);
+  --ok:#149e6b; --warn:#b9791a; --danger:#d62f4c; --info:#2f7fe0; --cipher:#d6237f;
+  --ok-dim:rgba(20,158,107,.10); --warn-dim:rgba(185,121,26,.12); --danger-dim:rgba(214,47,76,.10); --info-dim:rgba(47,127,224,.10);
+  --shadow:0 10px 30px rgba(28,46,68,.16); --shadow-sm:0 4px 14px rgba(28,46,68,.12);
+  --ring:0 0 0 2px #fff,0 0 0 4px var(--signal);
+}
+/* ---- cobalt (original identity) ---- */
+[data-theme="cobalt"]{
+  --bg:#060a12; --bg-2:#0a111c; --panel:#0e1726; --panel-2:#13202f; --panel-3:#172838;
+  --line:#1d2c3e; --line-2:#2a3e54;
+  --txt:#dce8f1; --txt-2:#9bb1c4; --txt-3:#6f8597;
+  --signal:#2fe3c4; --signal-2:#15b89c; --signal-ink:#04211c;
+  --signal-dim:rgba(47,227,196,.12); --signal-line:rgba(47,227,196,.30);
+  --ok:#46dca0; --warn:#f5b13d; --danger:#ff5470; --info:#5aa9ff; --cipher:#ff5ca8;
+  --ok-dim:rgba(70,220,160,.12); --warn-dim:rgba(245,177,61,.12); --danger-dim:rgba(255,84,112,.12); --info-dim:rgba(90,169,255,.12);
+  --shadow:0 10px 30px rgba(0,0,0,.55); --shadow-sm:0 4px 14px rgba(0,0,0,.4);
+  --ring:0 0 0 2px var(--bg),0 0 0 4px var(--signal);
+}
+
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:var(--bg);color:var(--txt);font-family:var(--sans);font-size:var(--t-base);
+  line-height:1.5;-webkit-font-smoothing:antialiased;letter-spacing:.005em;overflow:hidden}
+::selection{background:var(--signal-line);color:var(--txt)}
+:focus-visible{outline:none;box-shadow:var(--ring);border-radius:var(--r)}
+input,textarea{caret-color:var(--signal)}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:99px;border:2px solid transparent;background-clip:padding-box}
+::-webkit-scrollbar-thumb:hover{background:var(--txt-3);background-clip:padding-box}
+::-webkit-scrollbar-track{background:transparent}
+
+.circuit{position:fixed;inset:0;z-index:0;pointer-events:none;opacity:.5;
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'><g fill='none' stroke='%2330394a' stroke-width='1' opacity='0.5'><path d='M0 40 H60 V0'/><path d='M160 100 H100 V160'/><path d='M0 120 H40 V160'/><path d='M160 30 H120 V0'/><circle cx='60' cy='40' r='2.4'/><circle cx='100' cy='100' r='2.4'/><circle cx='40' cy='120' r='2.4'/><circle cx='120' cy='30' r='2.4'/><path d='M60 40 H100 V100'/><path d='M40 120 H120 V30'/></g></svg>");
+  background-size:160px 160px}
+[data-theme="daylight"] .circuit{opacity:.3}
+
+/* ---------- Shell ---------- */
+.app{position:relative;z-index:1;display:grid;grid-template-columns:var(--side-w) 1fr;height:100vh;
+  background:var(--bg-2);border:1px solid var(--line)}
+.side{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.brand{display:flex;align-items:center;gap:11px;padding:18px 16px 16px;border-bottom:1px solid var(--line)}
+.brand .mark{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;
+  background:linear-gradient(150deg,var(--signal),var(--signal-2));color:var(--signal-ink);
+  box-shadow:0 4px 14px var(--signal-dim)}
+.brand .nm{font:700 15px/1.05 var(--mono);letter-spacing:.4px}
+.brand .tg{font-size:10.5px;color:var(--txt-3);letter-spacing:.2px}
+.nav{margin-top:12px;padding:0 10px;display:flex;flex-direction:column;gap:2px;overflow:auto}
+.nav .grp{font:600 10px var(--mono);letter-spacing:1.2px;color:var(--txt-3);text-transform:uppercase;padding:14px 10px 6px}
+.nav a{display:flex;align-items:center;gap:11px;padding:9px 11px;color:var(--txt-2);font-size:13.5px;
+  font-weight:500;text-decoration:none;border-radius:var(--r);cursor:pointer;position:relative;transition:background .16s,color .16s}
+.nav a svg{width:18px;height:18px;flex:none;stroke-width:1.7}
+.nav a:hover{background:var(--panel-2);color:var(--txt)}
+.nav a.active{background:var(--signal-dim);color:var(--signal)}
+.nav a.active::before{content:"";position:absolute;left:-10px;top:8px;bottom:8px;width:3px;border-radius:99px;background:var(--signal)}
+.nav a .badge{margin-left:auto;font:600 10px var(--mono);background:var(--danger-dim);color:var(--danger);padding:1px 7px;border-radius:99px}
+.side-foot{margin-top:auto;padding:12px;border-top:1px solid var(--line)}
+.user{display:flex;align-items:center;gap:10px}
+.avatar{width:30px;height:30px;border-radius:99px;display:grid;place-items:center;color:#fff;font:700 12px var(--sans);background:linear-gradient(150deg,var(--signal),var(--cipher))}
+.user .meta{display:flex;flex-direction:column;line-height:1.2;min-width:0}
+.user .un{font-size:13px;font-weight:600;color:var(--txt)}
+.user .rl{font:10px var(--mono);color:var(--txt-3)}
+.rl.admin{color:var(--warn)}
+
+/* ---------- Main ---------- */
+.main{display:flex;flex-direction:column;min-width:0;min-height:0}
+.topbar{display:flex;align-items:center;gap:14px;padding:14px 22px;border-bottom:1px solid var(--line);background:var(--bg-2);flex-wrap:wrap}
+.topbar .title{font-size:var(--t-lg);font-weight:700;letter-spacing:-.01em}
+.topbar .crumb{font-size:11.5px;color:var(--txt-3);font-family:var(--mono)}
+.topbar .spacer{flex:1}
+
+/* dismissible demo banner */
+.demo-flag{display:inline-flex;align-items:center;gap:9px;font:600 10.5px var(--mono);letter-spacing:.3px;
+  color:var(--warn);background:var(--warn-dim);border:1px solid rgba(210,153,34,.35);padding:5px 8px 5px 11px;border-radius:var(--r-pill)}
+.demo-flag button{width:18px;height:18px;border:none;background:transparent;color:var(--warn);cursor:pointer;
+  display:grid;place-items:center;border-radius:99px;font-size:14px;line-height:1}
+.demo-flag button:hover{background:rgba(210,153,34,.2)}
+
+.gw{display:flex;align-items:center;gap:9px;padding:6px 12px;border:1px solid var(--line-2);border-radius:var(--r-pill);background:var(--panel);font-size:12.5px}
+.gw .led{width:8px;height:8px;border-radius:99px;position:relative}
+.gw .led.ok{background:var(--ok);box-shadow:0 0 0 3px var(--ok-dim)}
+.gw .led.ok::after{content:"";position:absolute;inset:-4px;border-radius:99px;border:1px solid var(--ok);opacity:.5;animation:ping 2.4s ease-out infinite}
+.gw .led.deg{background:var(--warn);box-shadow:0 0 0 3px var(--warn-dim)}
+.gw .led.down{background:var(--danger);box-shadow:0 0 0 3px var(--danger-dim)}
+@keyframes ping{0%{transform:scale(.7);opacity:.6}80%,100%{transform:scale(1.9);opacity:0}}
+.gw b{font-weight:600} .gw .sub{color:var(--txt-3);font-family:var(--mono);font-size:11px}
+
+.ctrl{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 12px;border:1px solid var(--line);
+  background:var(--panel);color:var(--txt-2);border-radius:var(--r);font-size:12.5px;font-weight:550;cursor:pointer;transition:.16s}
+.ctrl:hover{color:var(--txt);border-color:var(--line-2)}
+.ctrl svg{width:16px;height:16px;stroke-width:1.8}
+.ctrl.icon{width:34px;padding:0;justify-content:center}
+.ctrl.primary{background:linear-gradient(150deg,var(--signal),var(--signal-2));color:var(--signal-ink);border:none;font-weight:650}
+.ctrl.primary:hover{filter:brightness(1.06)}
+.ctrl.danger:hover{color:var(--danger);border-color:var(--danger)}
+.search{display:flex;align-items:center;gap:8px;height:34px;padding:0 12px;background:var(--panel);
+  border:1px solid var(--line);border-radius:var(--r);color:var(--txt-2);min-width:170px}
+.search svg{width:15px;height:15px;stroke-width:1.8;flex:none}
+.search input{background:none;border:none;outline:none;color:var(--txt);font-size:13px;width:100%;font-family:var(--mono)}
+.search input::placeholder{color:var(--txt-3)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+.seg button{height:34px;width:34px;display:grid;place-items:center;background:var(--panel);border:none;color:var(--txt-2);cursor:pointer;border-right:1px solid var(--line)}
+.seg button:last-child{border-right:none}
+.seg button svg{width:16px;height:16px;stroke-width:1.8}
+.seg button.on{background:var(--signal-dim);color:var(--signal)}
+
+.scroll{flex:1;overflow:auto;padding:22px}
+.wrap{max-width:1180px;margin:0 auto}
+.sec{margin-bottom:var(--s7)}
+.sec-h{display:flex;align-items:baseline;gap:10px;margin:0 0 var(--s4)}
+.sec-h h2{font-size:var(--t-lg);font-weight:700;letter-spacing:-.01em}
+.sec-h .hint{font-size:12px;color:var(--txt-3);font-family:var(--mono)}
+.sec-h .spacer{flex:1}
+
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);padding:var(--card-pad)}
+.panel.hover:hover{border-color:var(--line-2);box-shadow:var(--shadow-sm);transition:.18s}
+.kpi{display:flex;flex-direction:column;gap:10px;min-height:108px;justify-content:center}
+.kpi .k{font:600 12px var(--mono);letter-spacing:.45px;color:var(--txt-3);text-transform:uppercase}
+.kpi .v{font-size:var(--t-2xl);font-weight:700;font-variant-numeric:tabular-nums;line-height:1.05;letter-spacing:-.02em}
+.kpi .v.sig{color:var(--signal)} .kpi .v.ok{color:var(--ok)} .kpi .v.warn{color:var(--warn)} .kpi .v.danger{color:var(--danger)}
+.kpi .meta{font-size:13px;color:var(--txt-3);line-height:1.45} .kpi .meta b{color:var(--txt-2);font-variant-numeric:tabular-nums}
+
+.bars{display:flex;flex-direction:column;gap:13px;margin-top:6px}
+.bar-row{display:grid;grid-template-columns:72px 1fr 60px;align-items:center;gap:14px;font-size:13px}
+.bar-row .lbl{color:var(--txt-2);font-family:var(--mono);font-weight:500}
+.bar-track{height:10px;background:var(--bg);border-radius:99px;overflow:hidden;border:1px solid var(--line)}
+.bar-fill{height:100%;border-radius:99px;background:var(--signal)}
+.bar-fill.ok{background:var(--ok)} .bar-fill.warn{background:var(--warn)} .bar-fill.danger{background:var(--danger)} .bar-fill.info{background:var(--info)}
+.bar-row .num{text-align:right;color:var(--txt-2);font-family:var(--mono);font-variant-numeric:tabular-nums;font-weight:600}
+
+.gw-strip{display:flex;align-items:center;gap:20px;flex-wrap:wrap;padding:18px 24px;border:1px solid var(--line-2);border-radius:var(--r-lg);background:linear-gradient(180deg,var(--panel-2),var(--panel))}
+.gw-strip .status{display:flex;align-items:center;gap:14px}
+.gw-strip .big-led{width:16px;height:16px;border-radius:99px}
+.gw-strip .big-led.ok{background:var(--ok);box-shadow:0 0 0 5px var(--ok-dim)}
+.gw-strip .big-led.deg{background:var(--warn);box-shadow:0 0 0 5px var(--warn-dim)}
+.gw-strip .big-led.down{background:var(--danger);box-shadow:0 0 0 5px var(--danger-dim)}
+.gw-strip .st-txt b{font-size:16px;font-weight:700} .gw-strip .st-txt span{display:block;font-size:12.5px;color:var(--txt-3);margin-top:2px}
+.gw-strip .pill{display:flex;flex-direction:column;gap:3px;padding:0 18px;border-left:1px solid var(--line)}
+.gw-strip .pill .pk{font:600 11px var(--mono);letter-spacing:.45px;color:var(--txt-3);text-transform:uppercase}
+.gw-strip .pill .pv{font-size:15px;font-weight:700;font-variant-numeric:tabular-nums}
+.gw-strip .pill .pv.sig{color:var(--signal)}
+
+.triage{display:flex;flex-direction:column;gap:8px}
+.tri{border:1px solid var(--line);border-radius:var(--r);background:var(--panel);display:flex;align-items:center;gap:14px;padding:14px 16px;cursor:pointer;transition:.16s}
+.tri:hover{border-color:var(--line-2);background:var(--panel-2)}
+.tri .sev{width:10px;height:10px;border-radius:99px;flex:none}
+.tri .sev.high{background:var(--danger)} .tri .sev.med{background:var(--warn)} .tri .sev.low{background:var(--info)}
+.tri .body{flex:1;min-width:0} .tri .ttl{font-size:14px;font-weight:600;margin-bottom:3px} .tri .sub{font-size:12.5px;color:var(--txt-3);font-family:var(--mono)}
+.tri .go{font:600 12px var(--sans);color:var(--signal);display:flex;align-items:center;gap:4px;white-space:nowrap}
+.tri .go svg{width:15px;height:15px;stroke-width:2}
+
+.tbl-wrap{border:1px solid var(--line);border-radius:var(--r-lg);overflow:hidden;background:var(--panel)}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+thead th{text-align:left;color:var(--txt-3);font-weight:600;font-size:11.5px;text-transform:uppercase;letter-spacing:.55px;
+  padding:12px 16px;border-bottom:1px solid var(--line);background:var(--panel-2);position:sticky;top:0}
+tbody td{padding:var(--row-y) 16px;border-bottom:1px solid var(--line);vertical-align:middle}
+tbody tr:last-child td{border-bottom:none} tbody tr:hover{background:var(--panel-2)}
+tbody tr.flash{animation:flash 1.6s ease-out} @keyframes flash{0%{background:var(--signal-dim)}100%{background:transparent}}
+.name{display:flex;align-items:center;gap:10px;font-weight:600}
+.key-ava{width:28px;height:28px;border-radius:7px;display:grid;place-items:center;background:var(--panel-3);border:1px solid var(--line);color:var(--cipher)}
+.key-ava svg{width:15px;height:15px;stroke-width:1.8}
+.tags{display:flex;gap:6px;flex-wrap:wrap}
+.tag{font-size:11px;padding:2px 9px;background:var(--panel-3);color:var(--txt-2);border:1px solid var(--line);border-radius:99px;font-family:var(--mono)}
+.tag.prov{color:var(--signal);border-color:var(--signal-line);background:var(--signal-dim)}
+.owner{font:10.5px var(--mono);padding:1px 8px;border-radius:99px;background:var(--signal-dim);color:var(--signal);border:1px solid var(--signal-line)}
+.exp{font-weight:600;font-variant-numeric:tabular-nums;font-family:var(--mono)}
+.exp.soon{color:var(--warn)} .exp.now{color:var(--danger)} .exp.ok{color:var(--txt-2)}
+.mini{width:30px;height:30px;display:grid;place-items:center;background:var(--panel);border:1px solid var(--line);color:var(--txt-2);border-radius:var(--r);cursor:pointer;transition:.15s}
+.mini:hover{color:var(--txt);border-color:var(--signal)} .mini svg{width:15px;height:15px;stroke-width:1.8}
+.mini.danger:hover{color:var(--danger);border-color:var(--danger)}
+.row-acts{display:flex;gap:6px;justify-content:flex-end}
+.health{display:inline-flex;align-items:center;gap:7px;font-family:var(--mono);font-size:12px}
+.health .dot{width:8px;height:8px;border-radius:99px}
+.health.ok .dot{background:var(--ok)} .health.deg .dot{background:var(--warn)} .health.down .dot{background:var(--danger)}
+.health.ok{color:var(--ok)} .health.deg{color:var(--warn)} .health.down{color:var(--danger)}
+
+/* events list */
+.events{display:flex;flex-direction:column}
+.ev{display:grid;grid-template-columns:72px 100px 1fr;gap:14px;align-items:center;padding:13px 6px;border-bottom:1px solid var(--line)}
+.ev:last-child{border-bottom:none}
+.ev .tm{font-family:var(--mono);font-size:12px;color:var(--txt-3)}
+.ev .ty{font:600 11px var(--mono);padding:3px 10px;border-radius:99px;text-align:center}
+.ev .ty.failover{color:var(--signal);background:var(--signal-dim)}
+.ev .ty.rate{color:var(--warn);background:var(--warn-dim)}
+.ev .ty.error{color:var(--danger);background:var(--danger-dim)}
+.ev .ty.auth{color:var(--info);background:var(--info-dim)}
+.ev .msg{font-size:13.5px;color:var(--txt-2);line-height:1.45} .ev .msg b{color:var(--txt);font-weight:600}
+
+.empty{border:1px dashed var(--line-2);border-radius:var(--r-lg);padding:34px 24px;text-align:center;color:var(--txt-3)}
+.empty svg{width:30px;height:30px;stroke-width:1.4;color:var(--txt-3);margin-bottom:10px}
+.empty h4{font-size:14px;color:var(--txt-2);font-weight:650;margin-bottom:5px}
+.empty p{font-size:12.5px;max-width:460px;margin:0 auto;line-height:1.6}
+.empty code{font-family:var(--mono);color:var(--signal);background:var(--signal-dim);padding:1px 6px;border-radius:5px;font-size:11.5px}
+
+.grid{display:grid;gap:var(--s5)}
+.grid.kpis{grid-template-columns:repeat(4,1fr)}
+.grid.cols-2{grid-template-columns:1fr 1fr}
+.grid.cols-3{grid-template-columns:repeat(3,1fr)}
+@media(max-width:1100px){.grid.kpis{grid-template-columns:repeat(2,1fr)}.grid.cols-2,.grid.cols-3{grid-template-columns:1fr}}
+
+.modal-bg{position:fixed;inset:0;background:rgba(1,4,9,.72);display:none;place-items:center;z-index:60}
+.modal-bg.show{display:grid}
+.modal{width:440px;max-width:92vw;background:var(--panel);border:1px solid var(--line-2);border-top:2px solid var(--signal);padding:26px;border-radius:var(--r-lg);box-shadow:var(--shadow)}
+.modal h3{font-size:17px;font-weight:700;margin-bottom:4px}
+.modal .sub{font-size:12.5px;color:var(--txt-3);margin-bottom:16px}
+.modal .warn{display:flex;gap:9px;align-items:flex-start;font-size:12.5px;color:var(--warn);background:var(--warn-dim);border:1px solid rgba(210,153,34,.35);padding:11px 13px;margin-bottom:16px;border-radius:var(--r)}
+.modal .warn svg{width:16px;height:16px;stroke-width:2;flex:none;color:var(--warn);margin-top:1px}
+.secret{font-family:var(--mono);font-size:14px;letter-spacing:1px;color:var(--cipher);background:var(--bg);border:1px solid rgba(255,123,172,.35);padding:14px;text-align:center;font-weight:600;border-radius:var(--r);user-select:all;word-break:break-all;min-height:52px;display:grid;place-items:center}
+.acts{display:flex;gap:10px;margin-top:18px} .acts .ctrl{flex:1;justify-content:center}
+
+.toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%) translateY(20px);background:var(--panel-3);
+  border:1px solid var(--line-2);color:var(--txt);padding:11px 16px;border-radius:var(--r);font-size:13px;
+  box-shadow:var(--shadow);opacity:0;pointer-events:none;transition:.25s;z-index:80;display:flex;align-items:center;gap:9px}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.toast svg{width:16px;height:16px;stroke-width:2;color:var(--signal)}
+
+.sk{background:linear-gradient(90deg,var(--panel-2),var(--panel-3),var(--panel-2));background-size:200% 100%;animation:sk 1.2s linear infinite;border-radius:5px;color:transparent!important}
+@keyframes sk{0%{background-position:200% 0}100%{background-position:-200% 0}}
+
+.set-row{display:flex;align-items:center;gap:16px;padding:16px 0;border-bottom:1px solid var(--line)}
+.set-row:last-child{border-bottom:none}
+.set-row .meta{flex:1} .set-row .meta h4{font-size:14.5px;font-weight:650;margin-bottom:3px} .set-row .meta p{font-size:13px;color:var(--txt-3);line-height:1.45}
+.set-row .mono{font-family:var(--mono);font-size:13px;color:var(--signal);background:var(--bg);border:1px solid var(--line);padding:6px 11px;border-radius:var(--r)}
+.sw-state{font:600 12px var(--mono);min-width:32px;text-align:right;color:var(--txt-3)}
+.sw-state.on{color:var(--ok)}
+.switch{width:42px;height:24px;border-radius:99px;background:var(--line-2);position:relative;cursor:pointer;transition:.2s;border:none;flex:none}
+.switch.on{background:var(--ok)} .switch::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:99px;background:#fff;transition:.2s}
+.switch.on::after{left:21px}
+
+.cards-2{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--s5)}
+@media(max-width:1024px){.cards-2{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:680px){.cards-2{grid-template-columns:1fr}}
+.acard{border:1px solid var(--line);border-radius:var(--r-lg);background:var(--panel);padding:var(--card-pad);display:flex;flex-direction:column;gap:14px}
+.acard .top{display:flex;align-items:center;gap:12px}
+.acard .av{width:38px;height:38px;border-radius:10px;display:grid;place-items:center;background:var(--panel-3);border:1px solid var(--line);color:var(--signal)}
+.acard .av svg{width:18px;height:18px;stroke-width:1.8}
+.acard .nm{font-weight:650;font-size:15px} .acard .rl{font:11px var(--mono);color:var(--txt-3)}
+.acard .stats{display:grid;grid-template-columns:1fr 1fr;gap:12px;font-size:13px}
+.acard .stats .s{background:var(--bg);border:1px solid var(--line);border-radius:var(--r);padding:11px 13px}
+.acard .stats .s .k{font:600 11px var(--mono);color:var(--txt-3);letter-spacing:.4px;text-transform:uppercase}
+.acard .stats .s .v{font-size:16px;font-weight:700;font-variant-numeric:tabular-nums;margin-top:4px}
+.acard .row-acts{justify-content:flex-start}
+
+.menu-btn{display:none}
+@media(max-width:860px){.app{grid-template-columns:1fr}.side{position:fixed;z-index:70;width:var(--side-w);height:100vh;transform:translateX(-100%);transition:.25s;box-shadow:var(--shadow)}.side.open{transform:translateX(0)}.menu-btn{display:grid}.scrim{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:65;display:none}.scrim.show{display:block}}
+
+/* ---------- Auth / first-login overlay ---------- */
+.auth{position:fixed;inset:0;z-index:90;display:none;place-items:center;background:rgba(1,4,9,.82);padding:20px}
+.auth.show{display:grid}
+.auth-card{width:420px;max-width:94vw;background:var(--panel);border:1px solid var(--line-2);border-radius:var(--r-lg);padding:28px;box-shadow:var(--shadow)}
+.auth-card .head{display:flex;align-items:center;gap:12px;margin-bottom:18px}
+.auth-card .head .mark{width:38px;height:38px;border-radius:10px;display:grid;place-items:center;background:linear-gradient(150deg,var(--signal),var(--signal-2));color:var(--signal-ink)}
+.auth-card .head .nm{font:700 17px/1.1 var(--mono)} .auth-card .head .tg{font-size:11px;color:var(--txt-3)}
+.tabs{display:flex;gap:4px;padding:4px;background:var(--bg);border:1px solid var(--line);border-radius:var(--r);margin-bottom:18px}
+.tabs button{flex:1;height:34px;border:none;background:transparent;color:var(--txt-2);font-size:13px;font-weight:550;cursor:pointer;border-radius:var(--r)}
+.tabs button.on{background:var(--panel);color:var(--txt);box-shadow:var(--shadow-sm)}
+.field{margin-top:13px}
+.field label{display:block;font-size:12px;color:var(--txt-2);margin-bottom:6px;font-weight:550}
+.field .inp{display:flex;align-items:center;gap:8px;background:var(--bg);border:1px solid var(--line);border-radius:var(--r);padding:0 12px}
+.field .inp:focus-within{border-color:var(--signal);box-shadow:0 0 0 3px var(--signal-dim)}
+.field .inp svg{width:15px;height:15px;stroke-width:1.8;color:var(--txt-3);flex:none}
+.field .inp input{flex:1;background:none;border:none;outline:none;color:var(--txt);font-size:14px;padding:11px 0;font-family:var(--mono)}
+.field .inp .eye{background:none;border:none;color:var(--txt-3);cursor:pointer;display:grid;place-items:center;padding:4px}
+.field .inp .eye:hover{color:var(--txt)}
+.auth-err{display:none;margin-top:14px;font-size:12.5px;color:var(--danger);background:var(--danger-dim);border:1px solid rgba(248,81,73,.4);padding:10px 12px;border-radius:var(--r)}
+.auth-err.show{display:block}
+.auth .ctrl.primary{width:100%;justify-content:center;margin-top:18px;height:40px}
+.auth .hint{font-size:11.5px;color:var(--txt-3);text-align:center;margin-top:14px;line-height:1.6}
+</style>
+</head>
+<body>
+<!--
+KEYRELAY · COBALT VAULT 2.0 — direction contract (impeccable new-work, inherited+evolved world)
+THESIS: A security-ops console for API-key relay that earns trust through calm, legible precision — not through glow. First viewport answers: is the relay up? what needs attention? what changed?
+OWN-WORLD: Now ships THREE first-class themes (github default = black bg + white-ish borders + blue accent; daylight; cobalt teal). Authored SVG glyphs, tabular-nums, honest (non-fabricated) data states.
+STORY: Operator opens KeyRelay and instantly knows status, attention, and change — then acts without leaving the console.
+FIRST VIEWPORT: Left rail (7 sections) · top bar with live gateway pill + search + density/theme + dismissible demo flag · gateway strip (3-state) · triage (jump-to-key) · KPI grid + latency/failure bars + key-health table + live events list (/api/events exists at main.py:1360).
+FORM: Replacement visual world on an established identity; assigned by inherit-and-elevate. Seed: CV2-RELAY.
+FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, and DESIGN.md.
+-->
+<div class="circuit"></div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<g id="i-dash" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></g>
+<g id="i-key" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="4"/><path d="M11 11 L20 20"/><path d="M16 16 L18 14"/></g>
+<g id="i-agent" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="7" width="14" height="11" rx="2"/><path d="M9 7 V5 h6 v2"/><circle cx="9.5" cy="12.5" r="1"/><circle cx="14.5" cy="12.5" r="1"/><path d="M9 16 h6"/></g>
+<g id="i-prov" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7 h.01 M7 17 h.01"/></g>
+<g id="i-metrics" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20 V10"/><path d="M10 20 V4"/><path d="M16 20 V14"/><path d="M21 20 H3"/></g>
+<g id="i-users" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 20 a5.5 5.5 0 0 1 11 0"/><path d="M16 5.5 a3 3 0 0 1 0 5.6"/><path d="M16.5 20 a5.5 5.5 0 0 0 -3 -4.9"/></g>
+<g id="i-set" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2 v3 M12 19 v3 M4.2 4.2 l2.1 2.1 M17.7 17.7 l2.1 2.1 M2 12 h3 M19 12 h3 M4.2 19.8 l2.1-2.1 M17.7 6.3 l2.1-2.1"/></g>
+<g id="i-lock" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="10" width="15" height="10" rx="2"/><path d="M8 10 V7 a4 4 0 0 1 8 0 v3"/></g>
+<g id="i-refresh" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11 a8 8 0 0 0 -14.3-4.5"/><path d="M4 5 v3.5 h3.5"/><path d="M4 13 a8 8 0 0 0 14.3 4.5"/><path d="M20 19 v-3.5 h-3.5"/></g>
+<g id="i-search" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16 L21 21"/></g>
+<g id="i-plus" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5 v14 M5 12 h14"/></g>
+<g id="i-eye" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12 S6 5 12 5 22 12 22 12 18 19 12 19 2 12 2 12"/><circle cx="12" cy="12" r="2.6"/></g>
+<g id="i-eyeoff" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3 L21 21"/><path d="M10.6 6.2 A9 9 0 0 1 12 5 c6 0 10 7 10 7 a17 17 0 0 1 -3.2 3.9"/><path d="M6.3 7.6 A17 17 0 0 0 2 12 s4 7 10 7 a9 9 0 0 0 3.4-.6"/></g>
+<g id="i-copy" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15 V5 a2 2 0 0 1 2-2 h8"/></g>
+<g id="i-trash" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7 h16"/><path d="M9 7 V4 h6 v3"/><path d="M6 7 l1 13 h10 l1-13"/><path d="M10 11 v6 M14 11 v6"/></g>
+<g id="i-chev" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6 l6 6 -6 6"/></g>
+<g id="i-check" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12 l5 5 9-11"/></g>
+<g id="i-alert" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 L22 20 H2 Z"/><path d="M12 10 v4 M12 17 h.01"/></g>
+<g id="i-warn" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7 v6 M12 16 h.01"/></g>
+<g id="i-bolt" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 L4 14 h7 l-1 8 9-12 h-7 z"/></g>
+<g id="i-shield" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 l8 3 v6 c0 5-3.5 8-8 9 -4.5-1-8-4-8-9 V6 z"/><path d="M9 12 l2 2 4-4"/></g>
+<g id="i-menu" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7 h16 M4 12 h16 M4 17 h16"/></g>
+<g id="i-cozy" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20 V10 M10 20 V4 M16 20 V14 M21 20 V8"/></g>
+<g id="i-compact" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19 V13 M4 8 V5 M10 19 V11 M10 7 V5 M16 19 V15 M16 10 V5 M21 19 V9 M21 5 V4"/></g>
+<g id="i-sun" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4 12H2M22 12h-2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19"/></g>
+<g id="i-moon" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 0 1 9.5 4 7 7 0 1 0 20 14.5Z"/></g>
+</defs></svg>
+
+<div class="app">
+  <aside class="side" id="side">
+    <div class="brand"><div class="mark"><svg width="18" height="18" viewBox="0 0 24 24"><use href="#i-bolt"/></svg></div>
+      <div><div class="nm">KeyRelay</div><div class="tg">鑰驛 · API 中繼</div></div></div>
+    <nav class="nav" id="nav">
+      <div class="grp">營運</div>
+      <a data-view="dashboard" class="active"><svg viewBox="0 0 24 24"><use href="#i-dash"/></svg>儀表板</a>
+      <a data-view="keys"><svg viewBox="0 0 24 24"><use href="#i-key"/></svg>憑證庫<span class="badge" id="navKeyBadge">6</span></a>
+      <a data-view="agents"><svg viewBox="0 0 24 24"><use href="#i-agent"/></svg>代理管理</a>
+      <a data-view="providers"><svg viewBox="0 0 24 24"><use href="#i-prov"/></svg>供應商</a>
+      <div class="grp">觀測</div>
+      <a data-view="metrics"><svg viewBox="0 0 24 24"><use href="#i-metrics"/></svg>指標分析</a>
+      <div class="grp">系統</div>
+      <a data-view="users"><svg viewBox="0 0 24 24"><use href="#i-users"/></svg>用戶權限</a>
+      <a data-view="settings"><svg viewBox="0 0 24 24"><use href="#i-set"/></svg>設定</a>
+    </nav>
+    <div class="side-foot"><div class="user">
+      <div class="avatar">M</div><div class="meta"><span class="un">Master Sum</span><span class="rl admin">ADMIN</span></div>
+    </div></div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <button class="ctrl icon menu-btn" id="menuBtn" aria-label="選單"><svg viewBox="0 0 24 24"><use href="#i-menu"/></svg></button>
+      <div><div class="title" id="viewTitle">儀表板</div><div class="crumb" id="viewCrumb">KeyRelay / 營運概覽</div></div>
+      <div class="spacer"></div>
+      <span class="demo-flag" id="demoFlag">演示原型 · 數據為合成，非 live
+        <button id="demoClose" aria-label="關閉提示" title="不再顯示">×</button></span>
+      <div class="gw" id="gwPill" title="即時中繼狀態"><span class="led ok" id="gwLed"></span>
+        <div><b id="gwText">中繼運作中</b> <span class="sub" id="gwSub">6 憑證</span></div></div>
+      <div class="search"><svg viewBox="0 0 24 24"><use href="#i-search"/></svg><input id="globalSearch" placeholder="搜尋憑證 / 代理…" /></div>
+      <div class="seg" id="densitySeg" title="密度">
+        <button data-d="comfortable" class="on"><svg viewBox="0 0 24 24"><use href="#i-cozy"/></svg></button>
+        <button data-d="compact"><svg viewBox="0 0 24 24"><use href="#i-compact"/></svg></button></div>
+      <button class="ctrl icon" id="themeBtn" title="切換主題（GitHub Dark / Daylight / Cobalt）"><svg viewBox="0 0 24 24"><use href="#i-moon"/></svg></button>
+      <button class="ctrl icon" id="refreshBtn" title="重新整理"><svg viewBox="0 0 24 24"><use href="#i-refresh"/></svg></button>
+      <button class="ctrl danger" id="lockBtn" title="鎖定保險庫／登出"><svg viewBox="0 0 24 24" style="width:16px;height:16px;stroke-width:1.8"><use href="#i-lock"/></svg>鎖定</button>
+    </header>
+    <div class="scroll" id="scroll"><div class="wrap" id="viewRoot"></div></div>
+  </div>
+</div>
+<div class="scrim" id="scrim"></div>
+
+<!-- Reveal secret modal -->
+<div class="modal-bg" id="modal"><div class="modal">
+  <h3 id="mTitle">檢視憑證</h3>
+  <div class="sub" id="mSub">明文僅在此對話顯示，關閉即不留存於客戶端。</div>
+  <div class="warn"><svg viewBox="0 0 24 24"><use href="#i-warn"/></svg><span>這是明文密鑰。請勿截圖、勿貼入不受信任的終端。KeyRelay 永不將明文寫入磁碟或日誌。</span></div>
+  <div class="secret" id="mSecret">sk-relay-••••••••••••••••••••</div>
+  <div class="acts"><button class="ctrl" id="mCopy"><svg viewBox="0 0 24 24" style="width:15px;height:15px;stroke-width:1.8"><use href="#i-copy"/></svg>複製</button>
+    <button class="ctrl primary" id="mClose">關閉</button></div>
+</div></div>
+
+<!-- Auth / first-login overlay -->
+<div class="auth" id="auth"><div class="auth-card">
+  <div class="head"><div class="mark"><svg width="20" height="20" viewBox="0 0 24 24"><use href="#i-bolt"/></svg></div>
+    <div><div class="nm">KeyRelay</div><div class="tg">首次設定 · 建立你的保險庫</div></div></div>
+  <div class="tabs"><button id="tabUnlock" class="on">解鎖</button><button id="tabReg">首次設定</button></div>
+
+  <div id="regForm">
+    <div class="field"><label>管理員帳號</label><div class="inp"><svg viewBox="0 0 24 24"><use href="#i-users"/></svg><input id="regUser" placeholder="admin" autocomplete="username" /></div></div>
+    <div class="field"><label>主密碼</label><div class="inp"><svg viewBox="0 0 24 24"><use href="#i-lock"/></svg><input id="regPass" type="password" placeholder="至少 12 位元" autocomplete="new-password" /><button class="eye" data-t="regPass" aria-label="顯示"><svg viewBox="0 0 24 24"><use href="#i-eye"/></svg></button></div></div>
+    <div class="field"><label>確認主密碼</label><div class="inp"><svg viewBox="0 0 24 24"><use href="#i-lock"/></svg><input id="regPass2" type="password" placeholder="再次輸入" autocomplete="new-password" /></div></div>
+    <div class="auth-err" id="regErr">兩次密碼不一致，請重新輸入。</div>
+    <button class="ctrl primary" id="regSubmit">建立保險庫</button>
+    <p class="hint">主密碼用 Argon2id 衍生 KEK，只存於記憶體。遺失將無法復原，請妥善保存復原金鑰。</p>
+  </div>
+
+  <div id="unlockForm" style="display:none">
+    <div class="field"><label>管理員帳號</label><div class="inp"><svg viewBox="0 0 24 24"><use href="#i-users"/></svg><input id="ulUser" placeholder="admin" autocomplete="username" /></div></div>
+    <div class="field"><label>主密碼</label><div class="inp"><svg viewBox="0 0 24 24"><use href="#i-lock"/></svg><input id="ulPass" type="password" placeholder="輸入主密碼" autocomplete="current-password" /><button class="eye" data-t="ulPass" aria-label="顯示"><svg viewBox="0 0 24 24"><use href="#i-eye"/></svg></button></div></div>
+    <div class="auth-err" id="ulErr">帳號或密碼錯誤，保險庫維持鎖定。</div>
+    <button class="ctrl primary" id="ulSubmit">解鎖進入</button>
+    <p class="hint">這是一個安全關鍵操作。錯誤嘗試會計入審計日誌。</p>
+  </div>
+</div></div>
+
+<div class="toast" id="toast"><svg viewBox="0 0 24 24"><use href="#i-check"/></svg><span id="toastMsg">已複製</span></div>
+
+<script>
+const DATA = {
+  gateway:{state:"ok",label:"中繼運作中",keys:6,lastSync:"12:03:45",enc:"AES-256-GCM · 信封加密",providers:4},
+  kpis:{success:94.2, p95:"420ms", failRate:5.8, tokens:"1.28M"},
+  latency:[{l:"p50",v:180,c:"ok"},{l:"p95",v:420,c:"warn"},{l:"p99",v:910,c:"danger"}],
+  failures:[{l:"auth",v:42,c:"danger"},{l:"rate",v:118,c:"warn"},{l:"transport",v:23,c:"info"},{l:"unknown",v:7,c:"ok"}],
+  events:[
+    {tm:"12:03",ty:"failover",msg:"<b>glm-nvidia</b> 轉移至同級模型，上游 timeout"},
+    {tm:"11:48",ty:"rate",msg:"<b>claude-備援</b> 觸發限速，退避 1.2s"},
+    {tm:"11:31",ty:"error",msg:"<b>legacy-金鑰</b> 401 未授權，已隔離"},
+    {tm:"11:02",ty:"auth",msg:"service token <b>CI Bot</b> 續期成功"},
+    {tm:"10:40",ty:"failover",msg:"<b>siliconflow-prod</b> 自動 failover 完成"},
+  ],
+  keys:[
+    {id:"k1",name:"glm-nvidia",prov:"NVIDIA NIM",tags:["LLM","主線"],health:"ok",succ:97.1,fail:2.9,tok:412000,exp:"2026-11-02",expState:"ok",owner:"自己"},
+    {id:"k2",name:"claude-備援",prov:"Anthropic",tags:["LLM","備援"],health:"deg",succ:88.4,fail:11.6,tok:298000,exp:"2026-09-09",expState:"soon",owner:"自己"},
+    {id:"k3",name:"minimax-nim",prov:"NVIDIA NIM",tags:["LLM"],health:"ok",succ:95.6,fail:4.4,tok:233000,exp:"2027-01-20",expState:"ok",owner:"自己"},
+    {id:"k4",name:"siliconflow-prod",prov:"SiliconFlow",tags:["LLM","成本"],health:"ok",succ:99.0,fail:1.0,tok:201000,exp:"2026-12-15",expState:"ok",owner:"自己"},
+    {id:"k5",name:"legacy-金鑰",prov:"OpenAI",tags:["棄用"],health:"down",succ:61.2,fail:38.8,tok:9000,exp:"2026-08-21",expState:"now",owner:"自己"},
+    {id:"k6",name:"agnes-image",prov:"AGNES",tags:["圖像","影片"],health:"deg",succ:90.3,fail:9.7,tok:127000,exp:"2026-10-04",expState:"ok",owner:"自己"},
+  ],
+  agents:[
+    {id:"a1",name:"Celine",role:"創意策略",status:"ok",calls:1820,succ:96.1},
+    {id:"a2",name:"Penn",role:"文案",status:"ok",calls:2410,succ:98.3},
+    {id:"a3",name:"Veo",role:"影片",status:"deg",calls:640,succ:89.5},
+    {id:"a4",name:"Percy",role:"圖像",status:"ok",calls:1190,succ:97.4},
+    {id:"a5",name:"Clip",role:"剪輯",status:"ok",calls:330,succ:99.0},
+    {id:"a6",name:"Ada",role:"本地化",status:"down",calls:0,succ:0},
+  ],
+  providers:[
+    {id:"p1",name:"NVIDIA NIM",status:"ok",models:14,lat:"180ms"},
+    {id:"p2",name:"SiliconFlow",status:"ok",models:9,lat:"260ms"},
+    {id:"p3",name:"Anthropic",status:"deg",models:5,lat:"540ms"},
+    {id:"p4",name:"AGNES",status:"ok",models:6,lat:"320ms"},
+  ]
+};
+const VIEWS = {
+  dashboard:{t:"儀表板",c:"KeyRelay / 營運概覽"}, keys:{t:"憑證庫",c:"KeyRelay / 憑證管理"},
+  agents:{t:"代理管理",c:"KeyRelay / 代理與權限範圍"}, providers:{t:"供應商",c:"KeyRelay / 上游供應商"},
+  metrics:{t:"指標分析",c:"KeyRelay / 流量與延遲"}, users:{t:"用戶權限",c:"KeyRelay / 存取控制"},
+  settings:{t:"設定",c:"KeyRelay / 系統設定"},
+};
+const $ = s=>document.querySelector(s);
+const el=(t,c,h)=>{const e=document.createElement(t);if(c)e.className=c;if(h!=null)e.innerHTML=h;return e;};
+
+function eventsList(){
+  return DATA.events.map(e=>`<div class="ev"><span class="tm">${e.tm}</span>
+    <span class="ty ${e.ty}">${e.ty}</span><span class="msg">${e.msg}</span></div>`).join("");
+}
+function viewDashboard(){
+  const g=DATA.gateway,k=DATA.kpis;
+  const triHtml=[
+    {sev:"high",ttl:"legacy-金鑰 已停用且失敗率 38.8%",sub:"OpenAI · 2026-08-21 到期",target:"k5"},
+    {sev:"med",ttl:"claude-備援 健康退化（成功率 88.4%）",sub:"Anthropic · 建議檢查配額",target:"k2"},
+    {sev:"med",ttl:"agnes-image 失敗率逼近 10%",sub:"AGNES · 圖像/影片生成",target:"k6"},
+    {sev:"low",ttl:"Veo 代理健康退化",sub:"影片生成 · 成功率 89.5%",target:"a3"},
+  ].map(t=>`<div class="tri" data-jump="${t.target}"><span class="sev ${t.sev}"></span>
+     <div class="body"><div class="ttl">${t.ttl}</div><div class="sub">${t.sub}</div></div>
+     <span class="go">處理 <svg viewBox="0 0 24 24"><use href="#i-chev"/></svg></span></div>`).join("");
+  return `
+  <div class="sec"><div class="gw-strip">
+    <div class="status"><span class="big-led ${g.state}"></span>
+      <div class="st-txt"><b>${g.label}</b><span>中繼網關 · 所有上游經過代理與輪替</span></div></div>
+    <div class="pill"><span class="pk">已註冊憑證</span><span class="pv sig">${g.keys}</span></div>
+    <div class="pill"><span class="pk">供應商</span><span class="pv">${g.providers}</span></div>
+    <div class="pill"><span class="pk">加密</span><span class="pv">${g.enc}</span></div>
+    <div class="pill"><span class="pk">上次同步</span><span class="pv">${g.lastSync}</span></div>
+  </div></div>
+  <div class="sec"><div class="sec-h"><h2>需要處理</h2><span class="hint">${triHtml.split('data-jump').length-1} 項 · 點擊跳往受影響憑證</span></div>
+    <div class="triage">${triHtml}</div></div>
+  <div class="sec"><div class="grid kpis">
+    <div class="panel kpi"><span class="k">成功率</span><span class="v ok">${k.success}%</span><span class="meta">近 24h · <b>5.8%</b> 失敗</span></div>
+    <div class="panel kpi"><span class="k">p95 延遲</span><span class="v sig">${k.p95}</span><span class="meta">目標 <b>&lt;500ms</b></span></div>
+    <div class="panel kpi"><span class="k">失敗率</span><span class="v warn">${k.failRate}%</span><span class="meta">auth/rate 為主因</span></div>
+    <div class="panel kpi"><span class="k">Token 用量</span><span class="v">${k.tokens}</span><span class="meta">僅非串流成功請求</span></div>
+  </div></div>
+  <div class="sec"><div class="grid cols-2">
+    <div class="panel"><div class="sec-h"><h2>延遲分布</h2><span class="hint">milliseconds</span></div>
+      <div class="bars">${DATA.latency.map(b=>`<div class="bar-row"><span class="lbl">${b.l}</span><span class="bar-track"><span class="bar-fill ${b.c}" style="width:${Math.min(100,b.v/10)}%"></span></span><span class="num">${b.v}</span></div>`).join("")}</div></div>
+    <div class="panel"><div class="sec-h"><h2>失敗分類</h2></div>
+      <div class="bars">${DATA.failures.map(b=>`<div class="bar-row"><span class="lbl">${b.l}</span><span class="bar-track"><span class="bar-fill ${b.c}" style="width:${Math.min(100,b.v/1.6)}%"></span></span><span class="num">${b.v}</span></div>`).join("")}</div></div>
+  </div></div>
+  <div class="sec"><div class="sec-h"><h2>憑證健康</h2><span class="hint">${DATA.keys.length} 項</span><span class="spacer"></span>
+    <button class="ctrl" onclick="goView('keys')">檢視全部 <svg viewBox="0 0 24 24" style="width:14px;height:14px;stroke-width:2"><use href="#i-chev"/></svg></button></div>
+    <div class="tbl-wrap">${keysTable()}</div></div>
+  <div class="sec"><div class="sec-h"><h2>最近事件</h2><span class="hint">來自 /api/events（main.py:1360，支援 type/key_id/provider 過濾）</span></div>
+    <div class="panel"><div class="events">${eventsList()}</div></div>
+    <p style="font-size:11.5px;color:var(--txt-3);margin-top:10px">上列為合成示例；接 live 後由 <code style="font-family:var(--mono);color:var(--signal)">/api/events</code> 直接填充，空狀態只會出現於未開鎖（503）或缺少 scope（403）。</p></div>`;
+}
+function keysTable(){
+  const rows=DATA.keys.map(k=>{const htxt={ok:"健康",deg:"退化",down:"停用"}[k.health];
+    return `<tr id="row-${k.id}"><td><div class="name"><span class="key-ava"><svg viewBox="0 0 24 24"><use href="#i-key"/></svg></span>${k.name}</div></td>
+      <td><span class="tag prov">${k.prov}</span></td>
+      <td><div class="tags">${k.tags.map(t=>`<span class="tag">${t}</span>`).join("")}</div></td>
+      <td><span class="health ${k.health}"><span class="dot"></span>${htxt}</span></td>
+      <td style="font-variant-numeric:tabular-nums;font-family:var(--mono)">${k.succ}%</td>
+      <td style="font-variant-numeric:tabular-nums;font-family:var(--mono);color:var(--txt-3)">${k.fail}%</td>
+      <td style="font-variant-numeric:tabular-nums;font-family:var(--mono)">${k.tok.toLocaleString()}</td>
+      <td><span class="exp ${k.expState}">${k.exp}</span></td>
+      <td><div class="row-acts">
+        <button class="mini" title="檢視明文" onclick="reveal('${k.name}')"><svg viewBox="0 0 24 24"><use href="#i-eye"/></svg></button>
+        <button class="mini" title="複製 ID"><svg viewBox="0 0 24 24"><use href="#i-copy"/></svg></button>
+        <button class="mini danger" title="輪替"><svg viewBox="0 0 24 24"><use href="#i-refresh"/></svg></button>
+      </div></td></tr>`;}).join("");
+  return `<table><thead><tr><th>名稱</th><th>供應商</th><th>分類</th><th>健康</th><th>成功率</th><th>失敗</th><th>tokens</th><th>到期</th><th></th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+function viewKeys(){return `
+  <div class="sec"><div class="toolbar" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:var(--s5)">
+    <div class="search" style="min-width:240px"><svg viewBox="0 0 24 24"><use href="#i-search"/></svg><input id="keySearch" placeholder="依名稱 / 供應商 / 標籤篩選…"></div>
+    <button class="chip on">全部</button><button class="chip">健康</button><button class="chip">退化</button><button class="chip">停用</button>
+    <span style="flex:1"></span>
+    <button class="ctrl primary"><svg viewBox="0 0 24 24" style="width:15px;height:15px;stroke-width:1.8"><use href="#i-plus"/></svg>新增憑證</button>
+  </div><div class="tbl-wrap">${keysTable()}</div></div>`;}
+function viewAgents(){const cards=DATA.agents.map(a=>{const st={ok:"健康",deg:"退化",down:"離線"}[a.status];
+  const color={ok:"var(--ok)",deg:"var(--warn)",down:"var(--danger)"}[a.status];
+  return `<div class="acard"><div class="top"><span class="av"><svg viewBox="0 0 24 24"><use href="#i-agent"/></svg></span>
+    <div><div class="nm">${a.name}</div><div class="rl">${a.role}</div></div>
+    <span class="health ${a.status}" style="margin-left:auto"><span class="dot"></span>${st}</span></div>
+    <div class="stats"><div class="s"><div class="k">呼叫數</div><div class="v">${a.calls.toLocaleString()}</div></div>
+    <div class="s"><div class="k">成功率</div><div class="v" style="color:${color}">${a.succ}%</div></div>
+    </div></div>
+    <div class="row-acts"><button class="ctrl" style="height:30px;font-size:12px">權限範圍</button><button class="ctrl" style="height:30px;font-size:12px">重發 JWT</button></div></div>`;}).join("");
+  return `<div class="sec"><div class="sec-h"><h2>代理</h2><span class="hint">${DATA.agents.length} 個 · 消費憑證的實體，各持獨立 JWT 權限範圍</span></div><div class="cards-2">${cards}</div></div>`;}
+function viewProviders(){const rows=DATA.providers.map(p=>{const st={ok:"就緒",deg:"降級",down:"離線"}[p.status];
+  return `<tr><td><div class="name"><span class="key-ava"><svg viewBox="0 0 24 24"><use href="#i-prov"/></svg></span>${p.name}</div></td>
+    <td><span class="health ${p.status}"><span class="dot"></span>${st}</span></td>
+    <td style="font-variant-numeric:tabular-nums;font-family:var(--mono)">${p.models}</td>
+    <td style="font-variant-numeric:tabular-nums;font-family:var(--mono)">${p.lat}</td>
+    <td><div class="row-acts"><button class="ctrl" style="height:30px;font-size:12px">模型清單</button></div></td></tr>`;}).join("");
+  return `<div class="sec"><div class="sec-h"><h2>上游供應商</h2><span class="hint">${DATA.providers.length} 個 · 中繼網關轉發的目標</span></div>
+    <div class="tbl-wrap"><table><thead><tr><th>供應商</th><th>狀態</th><th>模型數</th><th>中位延遲</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="empty" style="margin-top:var(--s5)"><svg viewBox="0 0 24 24"><use href="#i-bolt"/></svg><h4>Smart Router 就緒</h4>
+    <p>當某供應商降級，中繼網關會依延遲與配額自動 failover 至同級模型。詳細路由日誌可由 <code>/api/events</code> 取得。</p></div></div>`;}
+function viewMetrics(){return `<div class="sec"><div class="grid kpis">
+    <div class="panel kpi"><span class="k">總請求（24h）</span><span class="v sig">9,840</span><span class="meta">較昨日 <b>+3.2%</b></span></div>
+    <div class="panel kpi"><span class="k">成功率</span><span class="v ok">${DATA.kpis.success}%</span><span class="meta">SLA 目標 95%</span></div>
+    <div class="panel kpi"><span class="k">p99 延遲</span><span class="v warn">910ms</span><span class="meta">尾延遲偏高</span></div>
+    <div class="panel kpi"><span class="k">預算用量</span><span class="v">62%</span><span class="meta">來自 /api/budget</span></div></div></div>
+  <div class="sec"><div class="grid cols-2">
+    <div class="panel"><div class="sec-h"><h2>延遲分布</h2></div><div class="bars">${DATA.latency.map(b=>`<div class="bar-row"><span class="lbl">${b.l}</span><span class="bar-track"><span class="bar-fill ${b.c}" style="width:${Math.min(100,b.v/10)}%"></span></span><span class="num">${b.v}</span></div>`).join("")}</div></div>
+    <div class="panel"><div class="sec-h"><h2>失敗分類</h2></div><div class="bars">${DATA.failures.map(b=>`<div class="bar-row"><span class="lbl">${b.l}</span><span class="bar-track"><span class="bar-fill ${b.c}" style="width:${Math.min(100,b.v/1.6)}%"></span></span><span class="num">${b.v}</span></div>`).join("")}</div></div>
+  </div></div>`;}
+function viewUsers(){const rows=[["Master Sum","admin","全部憑證 · 管理","使用中"],["Analyst","viewer","僅自有憑證","使用中"],["CI Bot","service","M2M · 自動輪替","使用中"]]
+  .map(u=>`<tr><td><div class="name"><span class="avatar" style="width:28px;height:28px;border-radius:7px">${u[0][0]}</span>${u[0]}</div></td>
+    <td><span class="tag ${u[1]==='admin'?'prov':''}">${u[1]}</span></td><td>${u[2]}</td>
+    <td><span class="health ok"><span class="dot"></span>${u[3]}</span></td>
+    <td><div class="row-acts"><button class="mini" title="編輯"><svg viewBox="0 0 24 24"><use href="#i-set"/></svg></button></div></td></tr>`).join("");
+  return `<div class="sec"><div class="sec-h"><h2>用戶與角色</h2><span class="hint">RBAC · admin / viewer / service</span><span class="spacer"></span>
+    <button class="ctrl primary"><svg viewBox="0 0 24 24" style="width:15px;height:15px;stroke-width:1.8"><use href="#i-plus"/></svg>新增用戶</button></div>
+    <div class="tbl-wrap"><table><thead><tr><th>用戶</th><th>角色</th><th>權限範圍</th><th>狀態</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="empty" style="margin-top:var(--s5)"><svg viewBox="0 0 24 24"><use href="#i-shield"/></svg><h4>最小權限原則</h4>
+    <p>viewer 只見自有憑證的統計；service 帳號走 M2M token，受 <code>origin_guard</code> 約束。</p></div></div>`;}
+function viewSettings(){return `<div class="sec"><div class="sec-h"><h2>保險庫</h2></div><div class="panel">
+    <div class="set-row"><div class="meta"><h4>保險庫已解鎖</h4><p>DEK 僅存於記憶體，鎖定即清除。每 15 分鐘閒置自動鎖定。</p></div>
+      <span class="health ok"><span class="dot"></span>解鎖中</span><button class="ctrl danger" id="setLock"><svg viewBox="0 0 24 24" style="width:15px;height:15px;stroke-width:1.8"><use href="#i-lock"/></svg>立即鎖定</button></div>
+    <div class="set-row"><div class="meta"><h4>復原金鑰</h4><p>一次性救援碼，遺失主密碼時可重設。請離線保存。</p></div>
+      <button class="ctrl" id="showRec"><svg viewBox="0 0 24 24" style="width:15px;height:15px;stroke-width:1.8"><use href="#i-eye"/></svg>檢視</button></div>
+    <div class="set-row"><div class="meta"><h4>自動輪替</h4><p>到期前 7 天自動標記並提示輪替（需供應商 API 支援）。</p></div>
+      <span class="sw-state on" id="st1">開</span><button class="switch on" id="sw1"></button></div>
+    <div class="set-row"><div class="meta"><h4>演示模式</h4><p>本原型以合成數據展示，接上 live 即改由 <code style="font-family:var(--mono);color:var(--signal)">/api/*</code> 取真值。</p></div>
+      <span class="sw-state on" id="st2">開</span><button class="switch on" id="sw2"></button></div>
+  </div></div>
+  <div class="sec"><div class="sec-h"><h2>運算資源</h2></div><div class="panel">
+    <div class="set-row"><div class="meta"><h4>中繼連接埠</h4><p>Proxy 監聽位址。</p></div><span class="mono">:18317</span></div>
+    <div class="set-row"><div class="meta"><h4>總截止時間</h4><p>單次請求總體逾時，逾時即返 504。</p></div><span class="mono">35s</span></div>
+    <div class="set-row"><div class="meta"><h4>重試預算</h4><p>每次嘗試逾時 30s × 3 次，受總截止約束。</p></div><span class="mono">3 / 30s</span></div>
+  </div></div>`;}
+
+const RENDER={dashboard:viewDashboard,keys:viewKeys,agents:viewAgents,providers:viewProviders,metrics:viewMetrics,users:viewUsers,settings:viewSettings};
+function goView(v){
+  document.querySelectorAll('#nav a').forEach(a=>a.classList.toggle('active',a.dataset.view===v));
+  $('#viewTitle').textContent=VIEWS[v].t; $('#viewCrumb').textContent=VIEWS[v].c;
+  $('#viewRoot').innerHTML=RENDER[v](); $('#scroll').scrollTop=0;
+  if(v!=='dashboard'){$('#side').classList.remove('open');$('#scrim').classList.remove('show');}
+  if(v==='keys')bindKeySearch(); if(v==='settings')bindSwitches(); bindTriage();
+}
+function bindTriage(){document.querySelectorAll('.tri[data-jump]').forEach(t=>t.onclick=()=>{const tg=t.dataset.jump;
+  if(tg.startsWith('k')){goView('keys');setTimeout(()=>{const r=document.getElementById('row-'+tg);if(r){r.classList.add('flash');r.scrollIntoView({block:'center'});}},60);}
+  else if(tg.startsWith('a')){goView('agents');}});}
+function bindKeySearch(){const inp=$('#keySearch');if(!inp)return;inp.oninput=e=>{const q=e.target.value.toLowerCase();
+  document.querySelectorAll('#viewRoot tbody tr').forEach(tr=>{tr.style.display=tr.textContent.toLowerCase().includes(q)?'':'none';});};}
+function bindSwitches(){
+  [['sw1','st1'],['sw2','st2']].forEach(([sw,st])=>{const b=$('#'+sw),s=$('#'+st);
+    b.onclick=()=>{b.classList.toggle('on');s.textContent=b.classList.contains('on')?'開':'關';s.classList.toggle('on',b.classList.contains('on'));};});}
+
+document.querySelectorAll('#nav a').forEach(a=>a.onclick=()=>goView(a.dataset.view));
+$('#densitySeg').querySelectorAll('button').forEach(b=>b.onclick=()=>{document.documentElement.dataset.density=b.dataset.d;localStorage.setItem('kr_density',b.dataset.d);
+  $('#densitySeg').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));});
+
+/* theme cycle: github -> daylight -> cobalt */
+const THEMES=["github","daylight","cobalt"];
+function applyTheme(t){document.documentElement.dataset.theme=t;
+  $('#themeBtn').innerHTML=`<svg viewBox="0 0 24 24"><use href="#${t==='daylight'?'sun':'moon'}"/></svg>`;
+  localStorage.setItem('kr_theme',t);}
+const savedT=localStorage.getItem('kr_theme')||'github';applyTheme(savedT);
+$('#themeBtn').onclick=()=>{const i=THEMES.indexOf(document.documentElement.dataset.theme);applyTheme(THEMES[(i+1)%THEMES.length]);};
+const savedD=localStorage.getItem('kr_density')||'comfortable';document.documentElement.dataset.density=savedD;
+$('#densitySeg').querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.d===savedD));
+
+/* dismissible demo banner */
+if(localStorage.getItem('kr_demo_dismissed')==='1')$('#demoFlag').style.display='none';
+$('#demoClose').onclick=()=>{$('#demoFlag').style.display='none';localStorage.setItem('kr_demo_dismissed','1');};
+
+$('#refreshBtn').onclick=()=>{const b=$('#refreshBtn');b.querySelector('svg').style.animation='spin .8s linear';
+  setTimeout(()=>{b.querySelector('svg').style.animation='';toast('已重新整理 · '+new Date().toLocaleTimeString());},800);};
+$('#lockBtn').onclick=()=>openAuth('unlock');
+$('#menuBtn').onclick=()=>{$('#side').classList.toggle('open');$('#scrim').classList.toggle('show');};
+$('#scrim').onclick=()=>{$('#side').classList.remove('open');$('#scrim').classList.remove('show');};
+
+/* modal */
+function reveal(name){$('#mTitle').textContent='檢視明文 · '+name;
+  $('#mSecret').textContent='sk-relay-'+Math.random().toString(36).slice(2,22);$('#modal').classList.add('show');}
+$('#mClose').onclick=()=>$('#modal').classList.remove('show');
+$('#mCopy').onclick=()=>{navigator.clipboard&&navigator.clipboard.writeText($('#mSecret').textContent);toast('已複製明文密鑰');$('#modal').classList.remove('show');};
+$('#modal').onclick=e=>{if(e.target===$('#modal'))$('#modal').classList.remove('show');};
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){$('#modal').classList.remove('show');$('#auth').classList.remove('show');}});
+
+/* auth overlay */
+function openAuth(mode){if(mode==='reg'){$('#tabReg').click();}else{$('#tabUnlock').click();}$('#auth').classList.add('show');}
+function closeAuth(){$('#auth').classList.remove('show');}
+$('#tabUnlock').onclick=()=>{document.querySelectorAll('.tabs button').forEach(x=>x.classList.remove('on'));$('#tabUnlock').classList.add('on');
+  $('#unlockForm').style.display='block';$('#regForm').style.display='none';};
+$('#tabReg').onclick=()=>{document.querySelectorAll('.tabs button').forEach(x=>x.classList.remove('on'));$('#tabReg').classList.add('on');
+  $('#regForm').style.display='block';$('#unlockForm').style.display='none';};
+document.querySelectorAll('.eye').forEach(b=>b.onclick=()=>{const inp=$('#'+b.dataset.t);inp.type=inp.type==='password'?'text':'password';
+  b.querySelector('svg').innerHTML=`<use href="#${inp.type==='password'?'eye':'eyeoff'}"/>`;});
+$('#regSubmit').onclick=()=>{const p1=$('#regPass').value,p2=$('#regPass2').value;
+  if(p1&&p1===p2){closeAuth();toast('保險庫已建立（原型演示）');}else{$('#regErr').classList.add('show');}};
+$('#ulSubmit').onclick=()=>{if($('#ulPass').value){closeAuth();toast('已解鎖');}else{$('#ulErr').classList.add('show');}};
+$('#auth').onclick=e=>{if(e.target===$('#auth'))closeAuth();};
+
+/* toast */
+let toastT;function toast(m){$('#toastMsg').textContent=m;$('#toast').classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>$('#toast').classList.remove('show'),2200);}
+
+goView('dashboard');
+</script>
+<style>@keyframes spin{to{transform:rotate(360deg)}}#refreshBtn svg{transform-origin:center}</style>
+</body>
+</html>

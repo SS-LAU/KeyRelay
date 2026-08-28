@@ -1,103 +1,58 @@
 # KeyRelay 鑰驛
 
-本地優先（local-first）嘅 **API key 憑證管理平台 + Local AI Gateway**。
-只聽 `127.0.0.1`，所有 secret 用 envelope encryption（AES-256-GCM + Argon2id KEK）落碟，
-提供一個 unified `/v1/*` 代理接口俾 Claude Code / OpenAI-compatible client 用，
-後面自動做 key rotation、failover、cooldown、rate-limit 重試。
+> 本地 **API Key 中繼／保險庫**（proxy-based API-key vault）。security-critical：集中管密鑰、輪替、健康探測、速率隔離，對外只暴露一個 stable proxy endpoint。
 
-> 設計哲學：security-critical backend，每個 risk domain 一個 gate，唔信口述，對返真·代碼驗收。
+## 一句話定位
+KeyRelay 代理 `/v1/chat/completions` 等 LLM 請求，背後按供應商／模型選 key、做健康探測與 failover，並將明文 key 鎖喺 **in-memory DEK vault**（restart 要重新開鎖）。靈魂係 stable / always-on。
 
----
-
-## 安全模型（摘要）
-
-- **網絡**：只 bind `127.0.0.1:18317`，永唔對外。
-- **加密**：每筆憑證獨立 random nonce；DEK 由 Argon2id 派生嘅 KEK 包信封加密。落碟無明文 secret。
-- **Recovery key**：只存 hash，明文只顯一次，用過即失效。
-- **CSRF / Origin**：嚴檢 Origin + 自定 header token（無 cookie → 無傳統 CSRF）。
-- **Observability**：activity log **只記 metadata**，formatter 層強制 redact secret / prompt / response（開發守則 #4）。
-- **自鎖**：閒置 15 分鐘 server 端 expiry 失效（且每次 authenticated request 刷新）。
-
----
-
-## 點跑
-
+## 點跑（本地）
 ```bash
-# 1. 建隔離 venv（用 managed python 路徑，按需調整）
-python3 -m venv .venv && . .venv/bin/activate
-pip install -r requirements.txt
-
-# 2. 起 server（首次會引導 setup master password）
+cd /Users/sum/Projects/KeyRelay
+. .venv/bin/activate
+KEYVAULT_OPENAI_URL=https://integrate.api.nvidia.com/v1 \
+KEYRELAY_PROXY_TOTAL_DEADLINE=35 \
 python -m server.main
-
-# 3. 瀏覽器開 http://127.0.0.1:18317
+# 預設 http://127.0.0.1:18317
 ```
+- **開鎖**：`POST /api/login {"username":"sum","password":"<你的密碼>"}` → session JWT（vault 係 in-memory DEK，restart 後要再開鎖）。
+- 改 upstream base URL 必須用 `KEYVAULT_OPENAI_URL` env + restart（`config.OPENAI_BASE_URL` import-time 凍結，**唔讀 credential 欄位**）。
+- OpenAI 官方 API 喺部分地區封鎖，live 用 NVIDIA NIM / SiliconFlow 替代。
 
-## 點測試
+## 主要 Endpoint
+| Endpoint | 用途 |
+|---|---|
+| `POST /api/login` · `/api/lock` | vault 開鎖／鎖定 |
+| `GET /api/health` | `proxy_ready` + per-key health（Gateway 三態來源） |
+| `GET /api/metrics` | 成功率 / `latency_ms.{p50,p95,p99}` / `failures_by_category` / token / budget |
+| `GET /api/dashboard` | `total` + `expiring(30d)`（Triage 來源） |
+| `GET /api/vault` · `POST/PUT/PATCH/DELETE /api/vault/{cid}` | 憑證 CRUD（注意：係 `/api/vault`，**唔係** `/api/keys`） |
+| `GET /api/events` | 事件時間線（**已存在**，支援 `type`/`key_id`/`provider`/`limit`/`offset` 過濾） |
+| `GET /api/budget` | 預算用量（**已存在**） |
+| `GET /api/agents` · `/api/users` · `/api/providers/pricing-catalog` | 代理 / 用戶 / 供應商目錄 |
+| `POST /v1/chat/completions` | 對外 proxy（用 `proxy_token` Bearer） |
 
+> **Auth**：read endpoint 用 scope-gated（`health:read` 等），admin session JWT 已帶呢啲 scope；`/api/events`·`/api/vault` 用 session JWT（`_auth`）。前端記得帶 `Origin: http://127.0.0.1:18317`，否則 origin-guard 返 403。
+
+## 測試
 ```bash
-# 用 project venv（已經喺 managed python envs 裝好）
-pytest -q
-# 期望：62 passed（A 15 + B1 9 + QC 3 + B2 12 + B3 11 + B4 5 + B5 7），零回退
+pytest -q                                   # 功能 + 性能（perf_sla marker）
+pytest tests/test_perf_sla.py -m perf_sla   # 性能/SLA 門禁（含 PROXY_TOTAL_DEADLINE 測試）
+
+# 負載（k6）：server 起 + vault 開鎖後
+KEYRELAY_BASE_URL=http://127.0.0.1:18317 \
+KEYRELAY_PROXY_TOKEN=<token> \
+KEYRELAY_MODEL=openai/gpt-oss-20b \
+k6 run tests/perf/chat_completions.js
 ```
 
-> 測試用 `httpx.MockTransport` 模擬 upstream，唔使真·API key。
+## 文檔索引
+- `design/` — UI 設計系統（Cobalt Vault 2.0 互動原型 + 設計方案 + 既有 DASHBOARD 規格）
+- `docs/testing/` — API 測試計劃 + API 合約核對報告
+- `docs/milestones/` — 各 Milestone / Phase 報告（歷史歸檔）
+- `CLAUDE.md` — agent 協作慣例
 
----
-
-## Milestone 進度（gate 制）
-
-| Milestone | 內容 | 測試 | 狀態 |
-|---|---|---|---|
-| **A** | Walking Skeleton（加密 / DB / auth / UI） | 15 | ✅ |
-| **B1** | Key Selection（round-robin / failover / weighted / least-failure） | 9 | ✅ |
-| **QC** | F19/F8/F11/F37/F2/F28 安全修復 | 3 | ✅ |
-| **B2** | Retry / Failover / Cooldown（三權責分離） | 12 | ✅ |
-| **B3** | Health derived + cooldown source 優先序 | 11 | ✅ |
-| **B4** | 50 併發 selection correctness + cooldown race-free | 5 | ✅ |
-| **B5** | Observability log（security-safe） | 7 | ✅ |
-
-**總計：62 測試全 PASS。**
-
-### 架構邊界（守死，唔越界）
-
-1. `KeyPool.select()` 只做 selection，**唔知點解 request 失敗**。
-2. `FailureClassifier` 唔解析 provider JSON（provider adapter 自負 `raw → NormalizedError`）。
-3. `RetryController` 只持 per-request budget，**唔知 round-robin 點做**。
-4. Key state（global）≠ Request retry state（local）：`Key` 物件**永遠無** `attempt` / `request_id` field（invariant #2）。
-5. activity log formatter 層強制 redact，即使 caller 誤傳都唔會落 secret。
-
----
-
-## 目錄
-
-```
-server/
-  main.py            FastAPI app + session/auth + /api/health
-  crypto.py          envelope encryption + Argon2id + recovery key
-  db.py              SQLite（手寫 idempotent schema，見 CHANGELOG rc 偏差決定）
-  config.py          全域設定（host / idle / proxy / cooldown）
-  proxy/
-    engine.py        handle / handle_stream（retry loop 編排）
-    keypool.py       KeyPool + Key + HealthState + cooldown resolver
-    provider.py      NormalizedError + FailureClassifier
-    retry.py         RetryController（per-request budget）
-    activitylog.py   結構化 activity log（security-safe）
-    routes.py        /v1/* 代理 endpoint
-static/              vanilla HTML/JS 前端
-tests/               62 項 pytest（見上表）
-Milestone-*-overview.md   每個 gate 嘅交付總結
-```
-
----
-
-## 下一步
-
-- **B6** Config Generator（token reveal-once / rotate / 唔落 plaintext DOM）
-- **B Exit Gate**：真實 Claude Code / OpenAI-compatible client E2E（仲未做）
-
----
-
-## License
-
-[MIT](./LICENSE) © 2026 SS-LAU
+## 開發者必讀約束
+- **性能超時已根治**：`PROXY_TOTAL_DEADLINE`（預設 35s，env `KEYRELAY_PROXY_TOTAL_DEADLINE` 可覆寫）令 `handle()` 總體超時即返 504，消除 `30s × 3` 級聯 hang。
+- **vault 係 in-memory**：DEK 唔落碟，restart 無 key，proxy 返 503 直到重新開鎖。
+- **origin-guard**：跨站 / 錯 Origin 一律 403（DNS rebinding 防線），前端要同 Origin。
+- **pre-push hook**（ECC）會跑 pytest，test 唔可以掛才 push。
