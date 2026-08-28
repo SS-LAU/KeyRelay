@@ -36,3 +36,6 @@ Thumbs.db
 
 # ===== External tool cache (run-continuation session files) =====
 .omo/
+
+# ===== 本地備份（覆寫 static/ 前嘅 rollback 點，唔入版本庫）=====
+static/*.bak.*
