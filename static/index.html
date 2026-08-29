@@ -14,11 +14,11 @@
 })();
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>KeyRelay 鑰驛 · 儀表板（高保真原型）</title>
+<title>KeyRelay 鑰驛 · 儀表板</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230d1117'/%3E%3Ccircle cx='23' cy='32' r='9' fill='none' stroke='%2335e6c8' stroke-width='5'/%3E%3Cpath d='M32 32h22M46 32v9M54 32v6' stroke='%2335e6c8' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E" />
 <style>
 :root{
-  --bg:#070a10; --bg-2:#0b0f17; --panel:#0e141d; --panel-2:#131b26;
+  --bg:#070a10; --bg-2:#0b0f17; --panel:#0e141d; --panel-2:#131b26; --modal-bg:#111820;
   --line:#1a2530; --line-2:#28394a;
   --txt:#dbe6ec; --txt-2:#7c93a1; --txt-3:#48596a;
   --signal:#35e6c8; --signal-2:#1fb8a3; --signal-dim:rgba(53,230,200,.10);
@@ -38,7 +38,7 @@
 
 /* GitHub Dark — 黑底、白邊、藍色 accent */
 [data-theme="github"]{
-  --bg:#0d1117; --bg-2:#010409; --panel:#161b22; --panel-2:#1c2128;
+  --bg:#0d1117; --bg-2:#010409; --panel:#161b22; --panel-2:#1c2128; --modal-bg:#161d26;
   --line:rgba(255,255,255,.14); --line-2:rgba(255,255,255,.26);
   --txt:#e6edf3; --txt-2:#8b949e; --txt-3:#6e7681;
   --signal:#58a6ff; --signal-2:#388bfd; --signal-dim:rgba(88,166,255,.10);
@@ -50,7 +50,7 @@
 
 /* Daylight — 光線充足環境 */
 [data-theme="daylight"]{
-  --bg:#eef2f7; --bg-2:#e4eaf1; --panel:#ffffff; --panel-2:#f4f7fb;
+  --bg:#eef2f7; --bg-2:#e4eaf1; --panel:#ffffff; --panel-2:#f4f7fb; --modal-bg:#e7edf4;
   --line:#d4dde8; --line-2:#c2cede;
   --txt:#10202f; --txt-2:#4a5b6b; --txt-3:#7a8b9b;
   --signal:#0969da; --signal-2:#0a58ca; --signal-dim:rgba(9,105,218,.08);
@@ -62,7 +62,7 @@
 
 /* Cobalt Vault — KeyRelay 原始 teal 身份（與 :root 同值，顯式寫出方便切換） */
 [data-theme="cobalt"]{
-  --bg:#070a10; --bg-2:#0b0f17; --panel:#0e141d; --panel-2:#131b26;
+  --bg:#070a10; --bg-2:#0b0f17; --panel:#0e141d; --panel-2:#131b26; --modal-bg:#111820;
   --line:#1a2530; --line-2:#28394a;
   --txt:#dbe6ec; --txt-2:#7c93a1; --txt-3:#48596a;
   --signal:#35e6c8; --signal-2:#1fb8a3; --signal-dim:rgba(53,230,200,.10);
@@ -80,7 +80,7 @@ body{
   font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased;
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48'%3E%3Cpath d='M0 24H48M24 0V48' stroke='%231a2530' stroke-width='1'/%3E%3Ccircle cx='24' cy='24' r='1.6' fill='%2335e6c8' opacity='0.18'/%3E%3C/svg%3E");
 }
-.wrap{max-width:1180px;margin:0 auto;padding:22px 20px 64px}
+.wrap{max-width:1180px;margin:0 auto;padding:12px 16px}
 
 /* ---------- demo badge ---------- */
 .demo-banner{
@@ -92,9 +92,26 @@ body{
 
 /* ---------- shell ---------- */
 .app{display:grid;grid-template-columns:228px 1fr;background:var(--bg-2);
-  border:1px solid var(--line);overflow:hidden;box-shadow:var(--shadow);border-radius:var(--r-lg);min-height:76vh}
+  border:1px solid var(--line);overflow:hidden;box-shadow:var(--shadow);border-radius:var(--r-lg);height:calc(100vh - 44px);max-height:calc(100vh - 44px)}
 .side{background:var(--panel);border-right:1px solid var(--line);padding:18px 14px;
-  display:flex;flex-direction:column;gap:4px}
+  display:flex;flex-direction:column;gap:4px;transition:width var(--t),padding var(--t);width:228px;flex:none;overflow:hidden}
+.side.collapsed{width:56px;padding:18px 6px}
+.side.collapsed .brand .nm,.side.collapsed .brand .tg,
+.side.collapsed .nav a span:last-child,
+.side.collapsed .user-info{display:none}
+.side.collapsed .brand{justify-content:center;padding:8px 0 16px}
+.side.collapsed .nav a{justify-content:center;padding:10px}
+.side.collapsed .user-identity{justify-content:center;padding:10px 0}
+.side.collapsed #app-version{display:none}
+.side-toggle{background:none;border:1px solid var(--line);color:var(--txt-2);
+  cursor:pointer;font-size:18px;padding:4px 8px;border-radius:var(--r);transition:var(--t);
+  display:flex;align-items:center;gap:6px;line-height:1;flex:none}
+.side-toggle:hover{border-color:var(--signal);color:var(--signal)}
+.lang-toggle{background:none;border:1px solid var(--line);color:var(--txt-2);
+  cursor:pointer;font-size:11px;padding:3px 8px;border-radius:var(--r);transition:var(--t);
+  display:flex;align-items:center;line-height:1;flex:none;font-weight:600;letter-spacing:.5px}
+.lang-toggle:hover{border-color:var(--signal);color:var(--signal)}
+.app.sidebar-collapsed .side{width:56px}
 .brand{display:flex;align-items:center;gap:10px;padding:4px 6px 16px;border-bottom:1px solid var(--line)}
 .brand .logo{width:34px;height:34px;background:linear-gradient(145deg,var(--signal),var(--signal-2));
   display:grid;place-items:center;color:#03211c;font-weight:800;font-size:15px;
@@ -117,7 +134,7 @@ body{
 .user-info .rl-badge{font:10px var(--font-mono);color:var(--key)}
 
 /* ---------- main ---------- */
-.main{padding:18px 22px;display:flex;flex-direction:column;gap:16px;overflow:auto}
+.main{padding:18px 22px;display:flex;flex-direction:column;gap:16px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--line-2) transparent}
 .topbar{display:flex;align-items:center;gap:12px}
 .topbar .ttl{font-size:16px;font-weight:650}
 .topbar .crumb{font-size:12px;color:var(--txt-3)}
@@ -152,7 +169,7 @@ body{
 .gw-pill.enc{color:var(--signal);border-color:var(--signal-dim)}
 
 /* ---------- section heading ---------- */
-.shead{display:flex;align-items:baseline;gap:10px;margin:2px 0 -2px}
+.shead{display:flex;align-items:center;gap:10px;margin:14px 0 8px;padding:0 4px}
 .shead h2{font-size:14px;font-weight:650;letter-spacing:.2px}
 .shead .count{font:11px var(--font-mono);color:var(--txt-3)}
 .shead .hint{margin-left:auto;font:11px var(--font-mono);color:var(--txt-3)}
@@ -181,7 +198,7 @@ body{
 
 /* ---------- metric grid ---------- */
 .grid{display:grid;grid-template-columns:repeat(12,1fr);gap:14px}
-.panel{background:var(--panel);border:1px solid var(--line);padding:15px 17px;border-radius:var(--r-lg);min-width:0}
+.panel{background:var(--panel);border:1px solid var(--line);padding:13px 15px;border-radius:var(--r-lg);min-width:0}
 .panel.span3{grid-column:span 3} .panel.span4{grid-column:span 4}
 .panel.span5{grid-column:span 5} .panel.span6{grid-column:span 6}
 .panel.span7{grid-column:span 7} .panel.span8{grid-column:span 8} .panel.span12{grid-column:span 12}
@@ -259,6 +276,7 @@ tr.flash td{animation:flash 1.6s ease}
 /* ---------- agent management ---------- */
 .agent-form{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);padding:15px 17px;display:grid;
   grid-template-columns:1.4fr 1.1fr 1.6fr 1.6fr 1fr auto;gap:10px;align-items:end;margin-bottom:14px}
+.fld{display:flex;flex-direction:column;gap:5px}
 .agent-form .fld{display:flex;flex-direction:column;gap:5px}
 .agent-form label{font:10.5px var(--font-mono);color:var(--txt-3);text-transform:uppercase;letter-spacing:.4px}
 .agent-form input,.agent-form select{background:var(--bg-2);border:1px solid var(--line);color:var(--txt);
@@ -282,6 +300,20 @@ tr.flash td{animation:flash 1.6s ease}
 .del-btn{background:none;border:1px solid var(--line);color:var(--txt-3);cursor:pointer;border-radius:var(--r);
   padding:5px 9px;font-size:12px;transition:var(--t)}
 .del-btn:hover{color:var(--danger);border-color:var(--danger)}
+
+/* password eye toggle */
+.pwd-wrap{position:relative;display:flex;align-items:center}
+.pwd-wrap input{padding-right:38px!important}
+.pwd-eye{position:absolute;right:6px;top:50%;transform:translateY(-50%);background:none;border:none;
+  cursor:pointer;font-size:16px;opacity:.5;padding:4px 6px;line-height:1;transition:opacity .16s}
+.pwd-eye:hover{opacity:1}
+
+/* vault row action buttons */
+.vault-actions{display:flex;gap:4px;align-items:center}
+.vault-actions .va-btn{background:none;border:1px solid var(--line);color:var(--txt-3);
+  cursor:pointer;border-radius:var(--r);padding:3px 8px;font-size:11.5px;transition:.16s}
+.vault-actions .va-btn.edit:hover{color:var(--signal);border-color:var(--signal)}
+.vault-actions .va-btn.del:hover{color:var(--danger);border-color:var(--danger)}
 
 /* ---------- 用戶管理表單 / 角色徽章 (Phase 2D) ---------- */
 .user-form{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);padding:15px 17px;display:grid;grid-template-columns:1.4fr 1.4fr 1fr auto;gap:12px;align-items:end}
@@ -331,16 +363,20 @@ tr.flash td{animation:flash 1.6s ease}
 .tok-btn.status:hover{border-color:var(--key);color:var(--key)}
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:50;padding:20px}
 .modal[hidden]{display:none}
-.modal-box{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:22px;max-width:460px;width:100%;box-shadow:0 20px 60px rgba(0,0,0,.4)}
+.modal-box{background:var(--modal-bg,var(--panel));border:1px solid var(--line);border-radius:14px;padding:22px;max-width:520px;width:100%;box-shadow:0 20px 60px rgba(0,0,0,.35)}
 .modal-box h3{margin:0 0 8px;font-size:15px}
-.modal-sub{margin:0 0 14px;font-size:12.5px;color:var(--txt-3);line-height:1.6}
+.modal-sub{margin:0 0 16px;font-size:12px;color:var(--txt-3);line-height:1.55}
 .token-show{display:flex;gap:8px;align-items:center;background:var(--bg-2);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
 .token-show code{font-family:var(--font-mono);font-size:12px;word-break:break-all;flex:1}
 .tok-copy,.tok-close{background:var(--signal);color:#fff;border:none;padding:6px 14px;border-radius:8px;font-size:12px;cursor:pointer;white-space:nowrap}
 .tok-close{background:var(--bg-2);color:var(--txt);border:1px solid var(--line)}
-.modal-actions{margin-top:14px;display:flex;justify-content:flex-end}
+.modal-actions{grid-column:1/-1;margin-top:14px;display:flex;justify-content:flex-end;gap:8px}
 /* 憑證 modal：測試結果 / 錯誤 / 取消掣 */
-.cred-test-result{margin-top:12px;padding:10px 12px;border-radius:var(--r);font-size:12.5px;line-height:1.65;border:1px solid var(--line);background:var(--bg-2);color:var(--txt-2)}
+.cred-test-result{grid-column:1/-1;margin-top:12px;padding:10px 12px;border-radius:var(--r);font-size:12.5px;line-height:1.65;border:1px solid var(--line);background:var(--bg-2);color:var(--txt-2)}
+.cred-form{display:grid;grid-template-columns:1fr 1fr;gap:10px 16px}
+.cred-form .fld.full{grid-column:1/-1}
+.cred-form label{font:10.5px var(--font-mono);color:var(--txt-3);text-transform:uppercase;letter-spacing:.4px}
+.cred-form input,.cred-form select{background:var(--bg-2);border:1px solid var(--line);color:var(--txt);border-radius:var(--r);padding:8px 10px;font-size:13px}
 .cred-test-result[hidden]{display:none}
 .cred-test-result.good{border-color:var(--signal);color:var(--signal);background:var(--signal-dim)}
 .cred-test-result.warn{border-color:var(--warn);color:var(--warn);background:var(--warn-dim)}
@@ -349,6 +385,9 @@ tr.flash td{animation:flash 1.6s ease}
 .cred-btn{background:var(--bg-2);color:var(--txt);border:1px solid var(--line);padding:6px 14px;border-radius:8px;font-size:12px;cursor:pointer;white-space:nowrap;margin-left:8px}
 .modal-actions .add-btn{margin-left:8px}
 .cred-test-result b{font-weight:600}
+/* dashboard 下半部表格收斂高度，避免首頁過長（來源 /api/health + /api/budget 等長列表） */
+#view-dashboard .tablewrap{max-height:320px;overflow:auto;scrollbar-width:thin}
+#view-dashboard .tablewrap thead th{position:sticky;top:0;background:var(--panel);z-index:1}
 </style>
 </head>
 <body>
@@ -362,32 +401,32 @@ tr.flash td{animation:flash 1.6s ease}
   <div class="app">
     <!-- ===== sidebar ===== -->
     <aside class="side">
-      <div class="brand"><div class="logo">K</div><div><div class="nm">KeyRelay</div><div class="tg">鑰驛 · Local Gateway</div></div></div>
+      <div class="brand"><div class="logo">K</div><div><div class="nm">KeyRelay</div><div class="tg" data-i18n="brandSub">鑰驛 · Local Gateway</div></div></div>
       <nav class="nav">
         <a data-view="dashboard" class="active">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
-          儀表板</a>
+          <span data-i18n="navDash">儀表板</span></a>
         <a data-view="vault">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M12 7v2m0 6v2"/></svg>
-          憑證庫</a>
+          <span data-i18n="navVault">憑證庫</span></a>
         <a data-view="agents">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/><path d="M7 10l5 5 5-5M12 15V3"/></svg>
-          代理管理</a>
+          <span data-i18n="navAgents">代理管理</span></a>
         <a data-view="search">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.3-4.3"/></svg>
-          搜尋</a>
+          <span data-i18n="navSearch">搜尋</span></a>
         <a data-view="users">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 11a3 3 0 1 0 0-6M21 20a6 6 0 0 0-5-5.9"/></svg>
-          用戶管理</a>
+          <span data-i18n="navUsers">用戶管理</span></a>
         <a data-view="service-tokens">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="8" r="4"/><path d="M11 11l8 8M16 16l2-2M14 14l2-2"/></svg>
-          服務憑證</a>
+          <span data-i18n="navSvcTok">服務憑證</span></a>
         <a data-view="settings">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3 1a7 7 0 0 0-2-1.2L14.2 3h-4l-.4 2.4a7 7 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 2 1.2l.4 2.4h4l.4-2.4a7 7 0 0 0 2-1.2l2.3 1 2-3.4-2-1.5c.1-.4.1-.8.1-1.2Z"/></svg>
-          設定</a>
+          <span data-i18n="navSettings">設定</span></a>
         <a data-view="trends">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M7 16l4-8 4 5 4-9"/></svg>
-          趨勢 / 匯出</a>
+          <span data-i18n="navTrends">趨勢 / 匯出</span></a>
       </nav>
       <div class="user-identity">
         <div class="user-avatar" id="sidebar-avatar">A</div>
@@ -399,6 +438,8 @@ tr.flash td{animation:flash 1.6s ease}
     <!-- ===== main ===== -->
     <section class="main">
       <div class="topbar">
+        <button class="side-toggle" id="side-toggle" title="收起／展開側欄">☰</button>
+        <button class="lang-toggle" id="lang-toggle" title="Switch Language / 切換語言">EN</button>
         <div><div class="ttl" id="view-title">儀表板</div><div class="crumb" id="view-crumb">營運概覽 · 本地優先</div></div>
         <div class="spacer"></div>
         <button class="refresh-btn" id="theme-btn" title="切換主題（GitHub Dark / Daylight / Cobalt）">
@@ -427,7 +468,7 @@ tr.flash td{animation:flash 1.6s ease}
 
         <!-- 需要處理 -->
         <div class="shead">
-          <h2>需要處理</h2>
+          <h2 data-i18n="dashHNeeds">需要處理</h2>
           <span class="count" id="triage-count">0 項</span>
           <span class="hint">點擊項目 → 跳往受影響憑證</span>
         </div>
@@ -436,7 +477,7 @@ tr.flash td{animation:flash 1.6s ease}
         </div>
 
         <!-- Metrics -->
-        <div class="shead"><h2>營運指標</h2><span class="hint">來源 /api/metrics（只記 metadata，絕不記 secret）</span></div>
+        <div class="shead"><h2 data-i18n="dashHMetrics">營運指標</h2><span class="hint">來源 /api/metrics（只記 metadata，絕不記 secret）</span></div>
         <div class="grid" id="metrics-grid">
           <div class="panel span3" id="m-success">
             <div class="pk">成功率</div><div class="pv signal" id="m-sr">—</div>
@@ -462,7 +503,7 @@ tr.flash td{animation:flash 1.6s ease}
           </div>
 
         <!-- Price compare (Phase 3.1) -->
-        <div class="shead"><h2>比價參考</h2><span class="hint">來源 /api/price-compare · prompt 1K + completion 500 之 USD 預估</span></div>
+        <div class="shead"><h2 data-i18n="dashHPrice">比價參考</h2><span class="hint">來源 /api/price-compare · prompt 1K + completion 500 之 USD 預估</span></div>
         <div class="grid">
           <div class="panel span12" id="m-pricecmp">
             <div class="pk">同樣 prompt，邊個 model 最平？ <span id="pc-cheapest" class="hint"></span></div>
@@ -474,7 +515,7 @@ tr.flash td{animation:flash 1.6s ease}
         </div>
 
         <!-- Provider-key health grid -->
-        <div class="shead"><h2>憑證健康</h2><span class="count" id="hk-count">0 keys</span><span class="hint">來源 /api/health + /api/metrics.by_key</span></div>
+        <div class="shead"><h2 data-i18n="dashHHealth">憑證健康</h2><span class="count" id="hk-count">0 keys</span><span class="hint">來源 /api/health + /api/metrics.by_key</span></div>
         <div class="tablewrap">
           <table>
             <thead><tr><th>名稱</th><th>Provider</th><th>分類 / 標籤</th><th>健康</th><th>成功</th><th>失敗</th><th>Tokens</th><th>到期</th></tr></thead>
@@ -483,7 +524,7 @@ tr.flash td{animation:flash 1.6s ease}
         </div>
 
         <!-- Check-in 狀態 -->
-        <div class="shead"><h2>Check-in 狀態</h2><span class="count" id="checkin-count">0 keys</span><span class="hint">來源 /api/health（check-in 間隔 / Miss 計數）</span></div>
+        <div class="shead"><h2 data-i18n="dashHCheckin">Check-in 狀態</h2><span class="count" id="checkin-count">0 keys</span><span class="hint">來源 /api/health（check-in 間隔 / Miss 計數）</span></div>
         <div class="tablewrap">
           <table>
             <thead><tr><th>名稱</th><th>Provider</th><th>最後 check-in</th><th>Miss 計數</th><th>健康</th></tr></thead>
@@ -492,7 +533,7 @@ tr.flash td{animation:flash 1.6s ease}
         </div>
 
         <!-- Budget monitoring -->
-        <div class="shead"><h2>額度監控</h2><span class="count" id="budget-count">0 keys</span><span class="hint">來源 /api/budget（per-key 每日 cost 上限 + 已用，超額即停用）</span></div>
+        <div class="shead"><h2 data-i18n="dashHBudget">額度監控</h2><span class="count" id="budget-count">0 keys</span><span class="hint">來源 /api/budget（per-key 每日 cost 上限 + 已用，超額即停用）</span></div>
         <div class="tablewrap">
           <table>
             <thead><tr><th>憑證</th><th>每日上限</th><th>已用</th><th>用量</th><th>狀態</th></tr></thead>
@@ -501,17 +542,17 @@ tr.flash td{animation:flash 1.6s ease}
         </div>
 
         <!-- Recent events -->
-        <div class="shead"><h2>最近事件</h2><span class="count" id="event-count">0</span><span class="hint">failover · rate-limit · error timeline</span></div>
-        <div id="events"></div>
+        <div class="shead"><h2 data-i18n="dashSecEvents">最近事件</h2><span class="count" id="event-count">0</span><span class="hint">failover · rate-limit · error timeline</span></div>
+        <div id="events" class="panel" style="max-height:240px;overflow-y:auto;scrollbar-width:thin"></div>
       </div>
       </div><!-- 關閉 view-dashboard：原本漏咗呢個 closing tag，令後面 7 個 view 全部嵌套咗入 dashboard 入面 → setView 一設 dashboard:none 就所有 view 一齊消失（「掣冇反應」根因）-->
 
       <!-- ============ VAULT PEEK (可新增 / 編輯) ============ -->
       <div id="view-vault">
         <div class="shead">
-          <h2>憑證庫</h2>
+          <h2 data-i18n="hVault">憑證庫</h2>
           <span class="hint">新增 Key 可即測試（證明 HTTP 200 + 拉真模型清單）· 由「需要處理」跳轉</span>
-          <button class="add-btn" id="add-btn" type="button">＋ 新增 Key</button>
+          <button class="add-btn" id="add-btn" type="button" data-i18n="vaultBtnAdd">＋ 新增 Key</button>
         </div>
         <div class="peek-hint">由「需要處理」跳轉而來 — 高亮行為對應項目：<b id="peek-target">—</b></div>
         <div class="tablewrap">
@@ -524,14 +565,14 @@ tr.flash td{animation:flash 1.6s ease}
 
       <!-- ============ AGENTS VIEW (Phase 1) ============ -->
       <div id="view-agents" style="display:none">
-        <div class="shead"><h2>代理管理 · IDE 連接狀態</h2><span class="count" id="agent-count">0 agents</span><button class="scan-btn" id="agent-scan">⟳ 掃描連接</button><span class="hint">Phase 2 · 自動掃描連接狀態</span></div>
+        <div class="shead"><h2 data-i18n="hAgents">代理管理 · IDE 連接狀態</h2><span class="count" id="agent-count">0 agents</span><button class="scan-btn" id="agent-scan">⟳ 掃描連接</button><span class="hint">Phase 2 · 自動掃描連接狀態</span></div>
         <form class="agent-form" id="agent-form" autocomplete="off">
-          <div class="fld"><label>名稱</label><input name="name" placeholder="My Codex" required /></div>
-          <div class="fld"><label>類型</label><select name="type"><option value="codex">Codex</option><option value="claude_code">Claude Code</option><option value="opencode">OpenCode</option><option value="custom">Custom</option></select></div>
-          <div class="fld"><label>API Base URL</label><input name="api_base_url" placeholder="http://127.0.0.1:18317" /></div>
-          <div class="fld"><label>Config Path</label><input name="config_path" placeholder="~/.codex/" /></div>
-          <div class="fld"><label>綁定憑證</label><select name="credential_id"><option value="">— 未綁定 —</option></select></div>
-          <button class="add-btn" type="submit">+ 新增</button>
+          <div class="fld"><label data-i18n="agentLblName">名稱</label><input name="name" placeholder="My Codex" required /></div>
+          <div class="fld"><label data-i18n="agentLblType">類型</label><select name="type"><option value="codex">Codex</option><option value="claude_code">Claude Code</option><option value="opencode">OpenCode</option><option value="custom">Custom</option></select></div>
+          <div class="fld"><label data-i18n="agentLblApiBase">API Base URL</label><input name="api_base_url" placeholder="http://127.0.0.1:18317" /></div>
+          <div class="fld"><label data-i18n="agentLblConfig">Config Path</label><input name="config_path" placeholder="~/.codex/" /></div>
+          <div class="fld"><label data-i18n="agentLblCred">綁定憑證</label><select name="credential_id"><option value="">— 未綁定 —</option></select></div>
+          <button class="add-btn" type="submit" data-i18n="agentBtnAdd">+ 新增</button>
         </form>
         <div class="tablewrap">
           <table>
@@ -543,13 +584,13 @@ tr.flash td{animation:flash 1.6s ease}
       </div>
 
       <div id="view-search" style="display:none">
-        <div class="shead"><h2>搜尋</h2><span class="hint">跨憑證 / 代理 / 事件</span></div>
+        <div class="shead"><h2 data-i18n="hSearch">搜尋</h2><span class="hint">跨憑證 / 代理 / 事件</span></div>
         <form class="user-form" id="search-form" autocomplete="off">
-          <div class="fld"><label>關鍵字</label><input id="search-q" placeholder="名稱 / 標籤 / provider…" /></div>
-          <div class="fld"><label>類型</label>
+          <div class="fld"><label data-i18n="searchLblQ">關鍵字</label><input id="search-q" placeholder="名稱 / 標籤 / provider…" /></div>
+          <div class="fld"><label data-i18n="searchLblType">類型</label>
             <select id="search-type"><option value="all">全部</option><option value="credential">憑證</option><option value="agent">代理</option><option value="event">事件</option></select>
           </div>
-          <button class="add-btn" type="submit">搜尋</button>
+          <button class="add-btn" type="submit" data-i18n="searchBtn">搜尋</button>
         </form>
         <div class="tablewrap"><table><thead><tr><th>類型</th><th>名稱</th><th>狀態</th><th>更新時間</th></tr></thead><tbody id="search-body"></tbody></table></div>
         <div id="search-empty"></div>
@@ -557,36 +598,36 @@ tr.flash td{animation:flash 1.6s ease}
 
       <!-- ============ TREND / EXPORT VIEW (Phase 3) ============ -->
       <div id="view-trends" style="display:none">
-        <div class="shead"><h2>趨勢 / 匯出</h2><span class="hint">24h · 7d · 30d</span></div>
+        <div class="shead"><h2 data-i18n="hTrends">趨勢 / 匯出</h2><span class="hint">24h · 7d · 30d</span></div>
         <div class="fld" style="margin-bottom:12px">
-          <label>時間窗口</label>
+          <label data-i18n="trendWindowLbl">時間窗口</label>
           <select id="trend-window">
             <option value="24h">24 小時</option>
             <option value="7d">7 天</option>
             <option value="30d">30 天</option>
           </select>
-          <button class="add-btn" id="trend-load" type="button">載入</button>
+          <button class="add-btn" id="trend-load" type="button" data-i18n="btnLoad">載入</button>
         </div>
         <div class="tablewrap"><table><thead><tr><th>Provider</th><th>Model</th><th>Status</th><th>Count</th><th>Time</th></tr></thead><tbody id="trend-body"></tbody></table></div>
         <div id="trend-chart" style="margin-top:14px"></div>
         <div id="trend-empty"></div>
         <div style="margin-top:18px">
-          <button class="add-btn" type="button" data-export="events">⬇ 匯出 events CSV</button>
-          <button class="add-btn" type="button" data-export="metrics" style="margin-left:8px">⬇ 匯出 metrics CSV</button>
+          <button class="add-btn" type="button" data-export="events" data-i18n="btnExportEvents">⬇ 匯出 events CSV</button>
+          <button class="add-btn" type="button" data-export="metrics" style="margin-left:8px" data-i18n="btnExportMetrics">⬇ 匯出 metrics CSV</button>
           <span id="export-status" class="hint" style="margin-left:8px"></span>
         </div>
       </div>
       <!-- ============ SETTINGS VIEW (Phase 3) ============ -->
       <div id="view-settings" style="display:none">
-        <div class="shead"><h2>設定</h2><span class="hint">Phase 3 · 本地優先 · 部分選項留待後續</span></div>
+        <div class="shead"><h2 data-i18n="hSettings">設定</h2><span class="hint">Phase 3 · 本地優先 · 部分選項留待後續</span></div>
         <form class="settings-form" id="settings-form" autocomplete="off">
           <div class="fld">
-            <label>Idle Timeout（分鐘）</label>
+            <label data-i18n="setLblIdle">Idle Timeout（分鐘）</label>
             <input name="idle_timeout" type="number" min="5" max="60" value="15" placeholder="5-60" />
-            <span class="hint">自動登出前嘅閒置分鐘數</span>
+            <span class="hint" data-i18n="setHintIdle">自動登出前的閒置分鐘數</span>
           </div>
           <div class="fld">
-            <label>路由策略（Route Strategy）</label>
+            <label data-i18n="setLblRoute">路由策略（Route Strategy）</label>
             <select name="selection_policy">
               <option value="round_robin">Round Robin（輪流）</option>
               <option value="weighted">Weighted（加權）</option>
@@ -595,21 +636,21 @@ tr.flash td{animation:flash 1.6s ease}
               <option value="fill">Fill（填滿優先：先用最空 key）</option>
               <option value="cost">Cost（成本優先，舊預設）</option>
             </select>
-            <span class="hint">同一 provider/model 下揀邊條 key；priority/weight 可喺「憑證庫」即時編輯（持久化喺憑證表）</span>
+            <span class="hint">同一 provider/model 下選擇哪一條 key；priority/weight 可在「憑證庫」即時編輯（持久化於憑證表）</span>
           </div>
-          <button class="add-btn" type="submit">儲存</button>
+          <button class="add-btn" type="submit" data-i18n="setBtnSave">儲存</button>
         </form>
         <div id="settings-status" style="margin-top:12px;font:11px var(--font-mono);color:var(--txt-3)"></div>
       </div>
 
       <!-- ============ USERS VIEW (Phase 2D) ============ -->
       <div id="view-users" style="display:none">
-        <div class="shead"><h2>用戶管理</h2><span class="count" id="user-count">0 users</span><span class="hint">Phase 2D · 多 user（admin 專用）</span></div>
+        <div class="shead"><h2 data-i18n="hUsers">用戶管理</h2><span class="count" id="user-count">0 users</span><span class="hint">Phase 2D · 多 user（admin 專用）</span></div>
         <form class="user-form" id="user-form" autocomplete="off">
-          <div class="fld"><label>用戶名</label><input name="username" placeholder="新用戶名" required /></div>
-          <div class="fld"><label>密碼</label><input name="password" type="password" placeholder="至少 8 個字元" required /></div>
-          <div class="fld"><label>角色</label><select name="role"><option value="viewer">Viewer</option><option value="admin">Admin</option></select></div>
-          <button class="add-btn" type="submit">+ 新增</button>
+          <div class="fld"><label data-i18n="userLblName">用戶名</label><input name="username" placeholder="新用戶名" required /></div>
+          <div class="fld"><label data-i18n="userLblPwd">密碼</label><input name="password" type="password" placeholder="至少 8 個字元" required /></div>
+          <div class="fld"><label data-i18n="userLblRole">角色</label><select name="role"><option value="viewer">Viewer</option><option value="admin">Admin</option></select></div>
+          <button class="add-btn" type="submit" data-i18n="userBtnAdd">+ 新增</button>
         </form>
         <div class="tablewrap">
           <table>
@@ -622,12 +663,12 @@ tr.flash td{animation:flash 1.6s ease}
 
       <!-- ============ SERVICE TOKENS VIEW (Phase 2E) ============ -->
       <div id="view-service-tokens" style="display:none">
-        <div class="shead"><h2>服務憑證 · Service Token（M2M 長期）</h2><span class="count" id="st-count">0 張</span><span class="hint">Phase 2E · admin 專用 · 豁免 15 分閒置自鎖</span></div>
+        <div class="shead"><h2 data-i18n="hSvcTok">服務憑證 · Service Token（M2M 長期）</h2><span class="count" id="st-count">0 張</span><span class="hint">Phase 2E · admin 專用 · 豁免 15 分閒置自鎖</span></div>
         <form class="agent-form" id="st-form" autocomplete="off" style="grid-template-columns:1.6fr 1.2fr 1.2fr auto">
-          <div class="fld"><label>名稱</label><input name="name" placeholder="ToolJet 接入" required /></div>
-          <div class="fld"><label>Integration</label><select name="integration"><option value="tooljet">ToolJet</option><option value="workbuddy">WorkBuddy</option><option value="custom">Custom</option></select></div>
-          <div class="fld"><label>過期日（可留空 = 永久）</label><input name="expiry" placeholder="YYYY-MM-DD" /></div>
-          <button class="add-btn" type="submit">+ 發卡</button>
+          <div class="fld"><label data-i18n="stLblName">名稱</label><input name="name" placeholder="ToolJet 接入" required /></div>
+          <div class="fld"><label data-i18n="stLblInt">Integration</label><select name="integration"><option value="tooljet">ToolJet</option><option value="workbuddy">WorkBuddy</option><option value="custom">Custom</option></select></div>
+          <div class="fld"><label data-i18n="stLblExpiry">過期日（可留空 = 永久）</label><input name="expiry" placeholder="YYYY-MM-DD" /></div>
+          <button class="add-btn" type="submit" data-i18n="stBtnAdd">+ 發卡</button>
         </form>
         <div class="peek-hint">Scopes 自動跟 <b>integration</b> 最小權限（ToolJet 純讀 / WorkBuddy 讀 + webhook / Custom 淨 health）。要自訂就 curl <code style="font:11px var(--font-mono)">POST /api/service-tokens</code> 顯式傳 scopes。</div>
         <div class="tablewrap">
@@ -651,7 +692,160 @@ tr.flash td{animation:flash 1.6s ease}
    - 現為演示：USE_DEMO=true 提供模擬數據，banner 已誠實標註。
    ========================================================================= */
 const USE_DEMO = false;
-const APP_VERSION = '1.5.0';  /* UI 版本控制：每次重大 UI 更新遞增，顯示於 footer */
+/* Hide demo banner in live mode */
+if(!USE_DEMO){ const b=document.querySelector('.demo-banner'); if(b) b.style.display='none'; }
+const APP_VERSION = '2.0.0';  /* UI 版本控制：每次重大 UI 更新遞增，顯示於 footer */
+
+/* ========== i18n：多語言支援（zh / en）========== */
+const I18N = {
+  zh: {
+    brand:'KeyRelay', brandSub:'鑰驛 · Local Gateway',
+    navDash:'儀表板', navVault:'憑證庫', navAgents:'代理管理',
+    navSearch:'搜尋', navUsers:'用戶管理', navSvcTok:'服務憑證',
+    navSettings:'設定', navTrends:'趨勢 / 匯出',
+    dashTitle:'儀表板', dashCrumb:'營運概覽 · 本地優先',
+    vaultTitle:'憑證庫', vaultCrumb:'API Key 管理 · 掃描與監控',
+    agentsTitle:'代理管理', agentsCrumb:'AI Agent 註冊與連接',
+    gwOk:'GATEWAY 運作中', gwFail:'GATEWAY 離線',
+    regKeys:'已註冊', keys:'keys', lastSync:'上次同步',
+    triageCount:'項 需處理', triageHint:'新增 Key 可即測試（證明 HTTP 200）',
+    modalNewKey:'新增 Key', modalEditKey:'編輯 Key',
+    modalDesc:'填寫 API 金鑰與端點，「測試」可驗證有效性並自動載入可用模型清單。',
+    lblName:'名稱', lblCat:'分類', lblTags:'標籤（逗號分隔）',
+    lblSecret:'API Key / Token', lblEndpoint:'端點 URL',
+    lblExpiry:'到期日（可選）', lblModel:'選擇模型',
+    btnTest:'測試', btnSave:'儲存', btnCancel:'取消',
+    hintTest:'測試後列出該帳號模型；選擇後再次測試可實際驗證該模型連通性。',
+    placeholderName:'例如：NVIDIA NIM 主帳號', placeholderCat:'未分類',
+    placeholderTags:'prod, llm', placeholderEndpoint:'https://api.example.com/v1',
+    editKeepSecret:'（留空＝保留原有金鑰）',
+    agentAdd:'新增 Agent', agentScan:'掃描連接',
+    verPrefix:'v', refresh:'重新整理', saved:'✓ 已儲存',
+    noData:'暫無數據', loading:'載入中…',
+    hintEndpoint:'是否包含 /v1 皆可；留空則使用系統預設 upstream',
+    hintModel:'測試後會列出該帳號的模型；選擇後再次測試可實測該模型是否回傳 HTTP 200',
+    tokTitle:'API Token（只顯一次）',
+    tokDesc:'請複製至您的整合設定（例如 ToolJet / WorkBuddy 的 API key 欄位，或 Agent 配置）。關閉後將無法再次檢視，需重新輪換。',
+    btnCopy:'複製',
+    tokClose:'已記錄，關閉',
+    loginTitle:'登入 KeyRelay 鑰驛',
+    lblUsername:'用戶名',
+    lblPassword:'密碼',
+    btnLogin:'登入',
+    setupPrefix:'首次使用？',
+    setupLink:'建立新保險庫',
+    agentLblName:'名稱',
+    agentLblType:'類型',
+    agentLblApiBase:'API Base URL',
+    agentLblConfig:'Config Path',
+    agentLblCred:'綁定憑證',
+    agentBtnAdd:'＋ 新增',
+    hVault:'憑證庫', hAgents:'代理管理 · IDE 連接狀態', hSearch:'搜尋', hTrends:'趨勢 / 匯出', hSettings:'設定', hUsers:'用戶管理', hSvcTok:'服務憑證 · Service Token（M2M 長期）',
+    btnScan:'⟳ 掃描連接', btnLoad:'載入', searchBtn:'搜尋',
+    setLblIdle:'Idle Timeout（分鐘）', setHintIdle:'自動登出前的閒置分鐘數', setLblRoute:'路由策略（Route Strategy）', setBtnSave:'儲存',
+    searchLblQ:'關鍵字', searchLblType:'類型',
+    userLblName:'用戶名', userLblPwd:'密碼', userLblRole:'角色', userBtnAdd:'＋ 新增',
+    stLblName:'名稱', stLblInt:'Integration', stLblExpiry:'過期日（可留空＝永久）', stBtnAdd:'＋ 發卡',
+    vaultBtnAdd:'＋ 新增 Key', dashSecGateway:'網關狀態', dashSecTriage:'用量 Triage', dashSecEvents:'最近事件', dashSecPrice:'價格比較', dashSecBudget:'配額預算', trendWindowLbl:'時間窗口', dashHNeeds:'需要處理', dashHMetrics:'營運指標', dashHPrice:'比價參考', dashHHealth:'憑證健康', dashHCheckin:'Check-in 狀態', dashHBudget:'額度監控'
+  },
+  en: {
+    brand:'KeyRelay', brandSub:'Gateway · Local First',
+    navDash:'Dashboard', navVault:'Credentials', navAgents:'Agents',
+    navSearch:'Search', navUsers:'Users', navSvcTok:'Service Tokens',
+    navSettings:'Settings', navTrends:'Trends / Export',
+    dashTitle:'Dashboard', dashCrumb:'Operations Overview · Local First',
+    vaultTitle:'Credential Vault', vaultCrumb:'API Key Management · Scan & Monitor',
+    agentsTitle:'Agent Management', agentsCrumb:'AI Agent Registry & Connect',
+    gwOk:'GATEWAY ONLINE', gwFail:'GATEWAY OFFLINE',
+    regKeys:'Registered', keys:'keys', lastSync:'Last Sync',
+    triageCount:'items need attention', triageHint:'Add a key to test validity (HTTP 200)',
+    modalNewKey:'Add Key', modalEditKey:'Edit Key',
+    modalDesc:'Enter API key and endpoint. "Test" validates connectivity and loads available models.',
+    lblName:'Name', lblCat:'Category', lblTags:'Tags (comma-separated)',
+    lblSecret:'API Key / Token', lblEndpoint:'Endpoint URL',
+    lblExpiry:'Expiry (optional)', lblModel:'Select Model',
+    btnTest:'Test', btnSave:'Save', btnCancel:'Cancel',
+    hintTest:'After testing, select a model; re-test to verify that specific model.',
+    placeholderName:'e.g., NVIDIA NIM Primary', placeholderCat:'Uncategorized',
+    placeholderTags:'prod, llm', placeholderEndpoint:'https://api.example.com/v1',
+    editKeepSecret:'(blank = keep existing)',
+    agentAdd:'Add Agent', agentScan:'Scan Connection',
+    verPrefix:'v', refresh:'Refresh', saved:'✓ Saved',
+    noData:'No Data', loading:'Loading…',
+    hintEndpoint:'Including /v1 is optional; blank uses system default upstream',
+    hintModel:'After testing, the account models are listed; pick one and re-test to verify that model returns HTTP 200',
+    tokTitle:'API Token (shown once)',
+    tokDesc:'Copy to your integration config (e.g. ToolJet / WorkBuddy API key field, or Agent config). After closing it cannot be viewed again; rotate to regenerate.',
+    btnCopy:'Copy',
+    tokClose:'Recorded, close',
+    loginTitle:'Sign in to KeyRelay',
+    lblUsername:'Username',
+    lblPassword:'Password',
+    btnLogin:'Sign in',
+    setupPrefix:'First time?',
+    setupLink:'Create new vault',
+    agentLblName:'Name',
+    agentLblType:'Type',
+    agentLblApiBase:'API Base URL',
+    agentLblConfig:'Config Path',
+    agentLblCred:'Bound Credential',
+    agentBtnAdd:'+ Add',
+    hVault:'Credential Vault', hAgents:'Agent Management · IDE Connection', hSearch:'Search', hTrends:'Trends / Export', hSettings:'Settings', hUsers:'Users', hSvcTok:'Service Tokens (M2M, Long-lived)',
+    btnScan:'⟳ Scan Connection', btnLoad:'Load', searchBtn:'Search',
+    setLblIdle:'Idle Timeout (minutes)',
+    setHintIdle:'Idle minutes before auto sign-out',
+    setLblRoute:'Route Strategy',
+    setBtnSave:'Save',
+    searchLblQ:'Keyword', searchLblType:'Type',
+    userLblName:'Username', userLblPwd:'Password', userLblRole:'Role', userBtnAdd:'+ Add',
+    stLblName:'Name', stLblInt:'Integration', stLblExpiry:'Expiry (blank = permanent)', stBtnAdd:'+ Issue',
+    vaultBtnAdd:'+ Add Key', dashSecGateway:'Gateway Status', dashSecTriage:'Usage Triage', dashSecEvents:'Recent Events', dashSecPrice:'Price Compare', dashSecBudget:'Quota Budget', trendWindowLbl:'Time Window', dashHNeeds:'Needs Attention', dashHMetrics:'Operations Metrics', dashHPrice:'Price Reference', dashHHealth:'Credential Health', dashHCheckin:'Check-in Status', dashHBudget:'Quota Monitor'
+  }
+};
+const LANG_KEY = 'kr_lang';
+let CUR_LANG = (function(){ try{ var l=localStorage.getItem(LANG_KEY)||'zh'; return (l==='en'||l==='zh')?l:'zh'; }catch(e){return'zh';} })();
+function t(key){ return (I18N[CUR_LANG]||I18N.zh)[key] || key; }
+/* 通用 i18n：掃描所有 [data-i18n] 元素，以其 key 套用當前語言文字 */
+function applyI18n(){
+  document.querySelectorAll('[data-i18n]').forEach(function(el){
+    var k=el.getAttribute('data-i18n'); if(!k) return;
+    el.textContent = t(k);
+  });
+}
+function setLang(l){
+  if(l!==CUR_LANG && (l==='zh'||l==='en')){
+    CUR_LANG=l;
+    try{localStorage.setItem(LANG_KEY,l);}catch(e){}
+    var lb=document.getElementById('lang-toggle'); if(lb) lb.textContent= l==='zh'?'EN':'中';
+  }
+  /* 以下無論是否切換都執行：確保初始載入（含 EN 用戶）亦正確套用 */
+  applyI18n();
+  /* Update view title from active nav */
+  var vt=document.getElementById('view-title');
+  if(vt){ var av=document.querySelector('.nav a.active'); var v=av?av.dataset.view:'dashboard';
+    vt.textContent= v==='vault'?t('vaultTitle'):v==='agents'?t('agentsTitle'):v==='search'?t('navSearch'):v==='users'?t('navUsers'):v==='service-tokens'?t('navSvcTok'):v==='settings'?t('navSettings'):v==='trends'?t('navTrends'):t('dashTitle'); }
+  /* Update modal labels if open */
+  var ct=document.getElementById('cred-modal-title');
+  var m=document.getElementById('cred-modal');
+  if(ct&&m) ct.textContent= (m.dataset.editId)?t('modalEditKey'):t('modalNewKey');
+  var sub=document.querySelector('#cred-modal .modal-sub');
+  if(sub) sub.textContent=t('modalDesc');
+  /* Update nav items */
+  document.querySelectorAll('.nav a').forEach(function(a){
+    var s=a.querySelector('span:last-child'); if(!s)return;
+    var k=a.dataset.view; if(!k)return;
+    if(k==='dashboard')s.textContent=t('navDash');else if(k==='vault')s.textContent=t('navVault');
+    else if(k==='agents')s.textContent=t('navAgents');else if(k==='search')s.textContent=t('navSearch');
+    else if(k==='users')s.textContent=t('navUsers');else if(k==='service-tokens')s.textContent=t('navSvcTok');
+    else if(k==='settings')s.textContent=t('navSettings');else if(k==='trends')s.textContent=t('navTrends');
+  });
+  /* Update buttons */
+  var rb=document.getElementById('refresh-btn'); if(rb) rb.textContent=t('refresh');
+  var tb=document.getElementById('cred-test'); if(tb) tb.textContent=t('btnTest');
+  var ab=document.getElementById('agent-scan'); if(ab) ab.textContent=t('agentScan');
+  /* Version */
+  var ve=document.getElementById('app-version'); if(ve) ve.textContent=t('verPrefix')+APP_VERSION;
+}
 /* 立即標記 JS 已開始執行（幫助診斷「所有掣冇反應」問題） */
 try{ (document.getElementById('app-version')||{}).textContent='loading v'+APP_VERSION; }catch(e){}
 /* 等 DOM 解析完成再執行：#token-close 等 modal 元素位於 <script> 之後，
@@ -694,11 +888,13 @@ function updateUserIdentity(){
 }
 
 /* ---------- 健康狀態 → 授權 SVG glyph（唔用 emoji） ---------- */
+function _normHealth(s){ return String(s||'UNKNOWN').toUpperCase(); }
 function healthGlyph(state){
+  const s = _normHealth(state);
   const c = {
     HEALTHY:"var(--signal)", DEGRADED:"var(--key)", RATE_LIMITED:"var(--key)",
     DISABLED:"var(--danger)", UNKNOWN:"var(--txt-3)"
-  }[state] || "var(--txt-3)";
+  }[s] || "var(--txt-3)";
   const paths = {
     HEALTHY:'<circle cx="12" cy="12" r="5" fill="C"/><circle cx="12" cy="12" r="9" fill="none" stroke="C" stroke-width="1.6" opacity=".5"/>',
     DEGRADED:'<path d="M12 3 22 20H2Z" fill="none" stroke="C" stroke-width="2" stroke-linejoin="round"/><path d="M12 9v5" stroke="C" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="17" r="1.1" fill="C"/>',
@@ -706,7 +902,11 @@ function healthGlyph(state){
     DISABLED:'<circle cx="12" cy="12" r="9" fill="none" stroke="C" stroke-width="2"/><path d="M8 8l8 8M16 8l-8 8" stroke="C" stroke-width="2" stroke-linecap="round"/>',
     UNKNOWN:'<circle cx="12" cy="12" r="9" fill="none" stroke="C" stroke-width="2"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.2 3.2c-.6.3-1.2.8-1.2 1.8" stroke="C" stroke-width="2" fill="none" stroke-linecap="round"/><circle cx="12" cy="17.5" r="1.1" fill="C"/>'
   };
-  return '<svg viewBox="0 0 24 24" style="color:'+c+'">'+paths[state].replace(/C/g,'currentColor')+'</svg>';
+  return '<svg viewBox="0 0 24 24" style="color:'+c+'">'+(paths[s]||paths['UNKNOWN']).replace(/C/g,'currentColor')+'</svg>';
+}
+function hLabel(s){
+  const L={HEALTHY:"正常",DEGRADED:"退化",RATE_LIMITED:"限速",DISABLED:"停用",UNKNOWN:"未知"};
+  return L[_normHealth(s)] || "未知";
 }
 const HEALTH_LABEL = {HEALTHY:"正常",DEGRADED:"退化",RATE_LIMITED:"限速",DISABLED:"停用",UNKNOWN:"未知"};
 
@@ -813,11 +1013,11 @@ function buildTriage(h, m, d){
       sub:`含已過期 · 建議輪換後重新派發`, target:null});
   }
   // 停用 / 退化 / 限速 key
-  h.keys.filter(k=>k.health!=='HEALTHY').forEach(k=>{
-    const sev = k.health==='DISABLED' ? 'high' : 'med';
-    items.push({sev, ico:k.health==='DISABLED'?'x':'warn',
-      title:`${k.name} — ${HEALTH_LABEL[k.health]}`,
-      sub:`provider ${k.provider} · 需檢查或停用`, target:k.id});
+  h.keys.filter(k=>_normHealth(k.health)!=='HEALTHY').forEach(k=>{
+    const sev = _normHealth(k.health)==='DISABLED' ? 'high' : 'med';
+    items.push({sev, ico:_normHealth(k.health)==='DISABLED'?'x':'warn',
+      title:`${k.name} — ${hLabel(k.health)} · ${k.provider}`,
+      sub:' 需檢查或停用', target:k.id});
   });
   // 高失敗率 key
   Object.values(m.by_key).filter(b=>b.failures>0 && b.requests>0 && (b.failures/b.requests)>=0.1).forEach(b=>{
@@ -922,7 +1122,7 @@ async function renderPriceCompare(){
   try{
     const r = await api('GET','/api/price-compare?prompt_tokens=1000&completion_tokens=500');
     if(!r || !Array.isArray(r.models)){ 
-      body.innerHTML='<tr><td colspan="7" style="text-align:center;color:var(--txt-3)">冇數據</td></tr>'; 
+      body.innerHTML='<tr><td colspan="7" style="text-align:center;color:var(--txt-3)">無資料</td></tr>'; 
       return; 
     }
     const fmt = v => v==null?'—':(v<0.001?(v*1e6).toFixed(2)+'μ':v<1?'$'+v.toFixed(5):'$'+v.toFixed(4));
@@ -958,14 +1158,14 @@ function renderHealth(h,m){
   h.keys.forEach(k=>{
     const b = m.by_key[k.id];
     const succ = b?b.success:0, fail=b?b.failures:0, tok=b?b.total_tokens:0;
-    const expCls = k.health==='DISABLED' ? 'danger' : 'txt';
+    const expCls = _normHealth(k.health)==='DISABLED' ? 'danger' : 'txt';
     const tr=document.createElement('tr'); tr.dataset.id=k.id;
     tr.innerHTML=`
       <td><div class="name"><span class="ava">${k.name[0]}</span>${k.name}</div></td>
       <td><span class="num-cell">${k.provider}</span></td>
         <td class="num-cell">${k.provider_label||k.endpoint_kind||"—"}</td>
       <td><div class="tags"><span class="tag">${k.category}</span>${k.tags.map(t=>`<span class="tag">${t}</span>`).join('')}</div></td>
-      <td><span class="hstat">${healthGlyph(k.health)}${HEALTH_LABEL[k.health]}</span></td>
+      <td><span class="hstat">${healthGlyph(k.health)}${hLabel(k.health)}</span></td>
       <td class="num-cell">${fmt(succ)}</td>
       <td class="num-cell ${fail>0?'warn':''}">${fmt(fail)}</td>
       <td class="num-cell">${fmt(tok)}</td>
@@ -976,6 +1176,7 @@ function renderHealth(h,m){
 
 /* ---------- 渲染：最近事件（接 /api/events） ---------- */
 async function renderEvents(){
+  const MAX_EVENTS = 20;
   const el=$('#events');
   try{
     if(USE_DEMO){
@@ -987,7 +1188,7 @@ async function renderEvents(){
     const evts=r.events||[];
     $('#event-count').textContent=evts.length;
     if(evts.length===0){
-      el.innerHTML=`<div class="empty"><div class="et">尚未有事件記錄</div><div class="es">當有請求通過代理時，時間線會自動填充（只記 metadata，唔記 key / prompt / response）。</div></div>`;
+      el.innerHTML=`<div class="empty"><div class="et">尚未有事件記錄</div><div class="es">當有請求通過代理時，時間線會自動填充（只記 metadata，不記錄 key / prompt / response）。</div></div>`;
       return;
     }
     el.innerHTML=evts.map(e=>{
@@ -1022,14 +1223,46 @@ function renderVaultPeek(h){
         <td><div class="tags"><span class="tag">${k.category}</span>${k.tags.map(t=>`<span class="tag">${t}</span>`).join('')}</div></td>
         <td class="num-cell"><input class="rw" type="number" min="0" data-id="${k.id}" data-field="priority" value="${k.priority??0}"></td>
         <td class="num-cell"><input class="rw" type="number" min="1" data-id="${k.id}" data-field="weight" value="${k.weight??1}"></td>
-        <td class="num-cell ${k.health==='DISABLED'?'bad':''}">${k.expiry}</td>
+        <td class="num-cell ${_normHealth(k.health)==='DISABLED'?'bad':''}">${k.expiry}</td>
         <td class="num-cell">${k.owner}</td>
         <td><span class="saved" data-saved="${k.id}"></span></td>
-        <td><button class="mini-btn" type="button" onclick="discoverVaultCred(${k.id})" title="重新偵測 endpoint">↻</button</td>`;
+        <td>
+          <div class="vault-actions">
+            <button class="va-btn edit" type="button" onclick="editVaultCred(${k.id})" title="編輯">✏</button>
+            <button class="va-btn del" type="button" onclick="deleteVaultCred(${k.id},'${escHtml(k.name)}')" title="刪除">🗑</button>
+            <button class="mini-btn" type="button" onclick="discoverVaultCred(${k.id})" title="重新偵測 endpoint">↻</button>
+          </div>
+        </td>`;
       body.appendChild(tr);
     });
 }
 /* ---------- 憑證庫：priority/weight 即時編輯 ---------- */
+/* 編輯憑證：拉現有數據填入 modal */
+async function editVaultCred(id){
+  try{
+    const keys = (await api('GET','/api/vault')).items || [];
+    const k = keys.find(x => x.id === id);
+    if(!k){ alert('找不到此憑證'); return; }
+    openCredModal(id);
+    $('#c-name').value = k.name || '';
+    $('#c-cat').value = k.category || '';
+    $('#c-tags').value = (k.tags||[]).join(', ');
+    $('#c-secret').value = ''; /* 故意留空 → 保留原有 */
+    $('#c-expiry').value = k.expiry || '';
+    $('#c-endpoint').value = k.endpoint_base_url || '';
+    $('#c-secret').placeholder = '（留空＝保留原有 secret，填寫即覆蓋）';
+  }catch(e){ alert('載入失敗：'+String(e)); }
+}
+
+/* 刪除憑證 */
+async function deleteVaultCred(id, name){
+  if(!confirm('確定刪除「'+name+'」？此操作不可復原。')) return;
+  try{
+    await api('DELETE','/api/vault/'+id);
+    load();
+  }catch(e){ alert('刪除失敗：'+String((e&&e.message)||e)); }
+}
+
 async function discoverVaultCred(id){
   try{
     const r=await api('POST','/api/vault/'+id+'/discover');
@@ -1052,12 +1285,23 @@ function openCredModal(editId){
   $('#cred-err').textContent = '';
   const out = $('#cred-test-result');
   out.hidden = true; out.textContent = ''; out.className = 'cred-test-result';
-  $('#cred-model-select').innerHTML = '<option value="">— 撳「測試」後自動填入 —</option>';
-  $('#c-name').value=''; $('#c-cat').value=''; $('#c-tags').value='';
-  $('#c-secret').value=''; $('#c-expiry').value=''; $('#c-endpoint').value='';
+  $('#cred-model-select').innerHTML = '<option value="">— 執行「測試」後自動填入 —</option>';
+  if(editId){
+    $('#c-name').value=''; $('#c-cat').value=''; $('#c-tags').value='';
+    $('#c-secret').value=''; $('#c-expiry').value=''; $('#c-endpoint').value='';
+  }else{
+    const had=loadCredDraft();
+    if(!had){
+      $('#c-name').value=''; $('#c-cat').value=''; $('#c-tags').value='';
+      $('#c-secret').value=''; $('#c-expiry').value=''; $('#c-endpoint').value='';
+    }
+  }
   m.dataset.editId = editId || '';
   m.hidden = false;
   $('#c-secret').placeholder = editId ? '（留空＝保留原有 secret）' : 'API Key / Token';
+  /* reset eye toggle to hidden state */
+  $('#c-secret').type='password';
+  const eye=$('#c-secret-eye'); if(eye){ eye.textContent='👁'; eye.title='顯示／隱藏'; }
 }
 
 /* 測試：證明 API key 有效（HTTP 200）+ 拉該帳號嘅真·模型清單 */
@@ -1072,22 +1316,30 @@ async function testCred(){
   }
   const btn=$('#cred-test'); btn.disabled=true;
   out.hidden=false; out.className='cred-test-result';
-  out.textContent='測試緊…（打去 '+(endpoint||'系統預設 upstream')+'）';
+  out.textContent='測試中…（發送至 '+(endpoint||'系統預設 upstream')+'）';
   try{
     const r=await api('POST','/api/vault/validate',{secret,endpoint,provider:'openai',model});
     const sel=$('#cred-model-select');
     if(r.models && r.models.length){
-      sel.innerHTML='<option value="">— 揀一個 model —</option>'+r.models.map(m=>
-        `<option value="${escHtml(m)}"${m===r.verified_model?' selected':''}>${escHtml(m)}</option>`).join('');
+      const verified = r.verified_model || '';
+      /* put verified model first, then sort rest alphabetically */
+      const sorted = [...r.models].sort((a,b)=>{
+        if(a===verified) return -1; if(b===verified) return 1;
+        return a.localeCompare(b);
+      });
+      sel.innerHTML='<option value="">— 選擇模型 —</option>'+sorted.map(m=>
+        `<option value="${escHtml(m)}"${m===verified?' selected':''}>${escHtml(m)}</option>`).join('');
+      /* auto-select verified model if user hasn't picked one yet */
+      if(verified && !sel.value) sel.value = verified;
     }
     if(r.ok){
       out.className='cred-test-result good';
-      out.innerHTML=`Key 有效 — HTTP <b>${r.status}</b>；已實測 model <b>${escHtml(r.verified_model)}</b> 出 200；`
+      out.innerHTML=`Key 有效 — HTTP <b>${r.status}</b>；已實測 model <b>${escHtml(r.verified_model)}</b> 回傳 200；`
         +`拉到 ${r.models.length} 個模型；${Math.round(r.latency_ms)}ms`;
     }else if(r.key_valid){
       out.className='cred-test-result warn';
       out.innerHTML=`Key 已認證（認到 account），但：<b>${escHtml(r.error)}</b><br>`
-        +`上面已列出 ${r.models.length} 個模型，請揀一個再撳「測試」。`;
+        +`上方已列出 ${r.models.length} 個模型，請選擇一個後再次執行「測試」。`;
     }else{
       out.className='cred-test-result bad';
       out.innerHTML=`Key 無效 — <b>${escHtml(r.error)}</b>`;
@@ -1118,6 +1370,7 @@ async function saveCred(){
       await api('POST','/api/vault',{name,category,tags,secret,expiry,endpoint_base_url,models});
     }
     $('#cred-modal').hidden=true;
+    clearCredDraft();
     load();
   }catch(e){ $('#cred-err').textContent=String((e&&e.message)||e); }
 }
@@ -1125,8 +1378,43 @@ async function saveCred(){
 $('#add-btn').addEventListener('click', ()=>openCredModal(null));
 $('#cred-test').addEventListener('click', testCred);
 $('#cred-save').addEventListener('click', saveCred);
-$('#cred-cancel').addEventListener('click', ()=>{ $('#cred-modal').hidden=true; });
-$('#cred-modal').addEventListener('click', e=>{ if(e.target.id==='cred-modal') $('#cred-modal').hidden=true; });
+$('#cred-cancel').addEventListener('click', ()=>{ $('#cred-modal').hidden=true; clearCredDraft(); });
+$('#cred-modal').addEventListener('click', e=>{ if(e.target.id==='cred-modal'){ $('#cred-modal').hidden=true; clearCredDraft(); } });
+
+/* password eye toggle */
+$('#c-secret-eye').addEventListener('click', ()=>{
+  const inp=$('#c-secret'), eye=$('#c-secret-eye');
+  if(inp.type==='password'){ inp.type='text'; eye.textContent='🙈'; eye.title='隱藏'; }
+  else{ inp.type='password'; eye.textContent='👁'; eye.title='顯示／隱藏'; }
+  inp.focus();
+});
+
+/* ---------- 表單草稿持久化（localStorage） ---------- */
+const CRED_DRAFT_KEY='kr_cred_draft';
+function saveCredDraft(){
+  try{
+    localStorage.setItem(CRED_DRAFT_KEY, JSON.stringify({
+      name:$('#c-name').value, cat:$('#c-cat').value, tags:$('#c-tags').value,
+      secret:$('#c-secret').value, expiry:$('#c-expiry').value, endpoint:$('#c-endpoint').value
+    }));
+  }catch(e){}
+}
+function loadCredDraft(){
+  try{
+    const d=JSON.parse(localStorage.getItem(CRED_DRAFT_KEY)||'null');
+    if(!d) return false;
+    $('#c-name').value=d.name||''; $('#c-cat').value=d.cat||''; $('#c-tags').value=d.tags||'';
+    $('#c-secret').value=d.secret||''; $('#c-expiry').value=d.expiry||''; $('#c-endpoint').value=d.endpoint||'';
+    return true;
+  }catch(e){ return false; }
+}
+function clearCredDraft(){ try{ localStorage.removeItem(CRED_DRAFT_KEY); }catch(e){ } }
+
+/* auto-save draft on every input change */
+['c-name','c-cat','c-tags','c-secret','c-expiry','c-endpoint'].forEach(id=>{
+  const el=document.getElementById(id);
+  if(el) el.addEventListener('input', saveCredDraft);
+});
 
 /* 主題切換：循環 GitHub Dark → Daylight → Cobalt，寫落 localStorage 持久化 */
 (function(){
@@ -1213,6 +1501,12 @@ async function api(method,path,body,params){
     if(qs) url+=(url.includes('?')?'&':'?')+qs;
   }
   const r=await fetch(url,{method,headers,body:body?JSON.stringify(body):undefined});
+  if(r.status===401){
+    /* Session expired or invalid — clear and prompt re-login */
+    clearSession();
+    showLoginModal();
+    throw new Error('Session expired (401) — please log in again');
+  }
   if(!r.ok) throw new Error((await r.text())||r.status);
   return r.status===204?{}:r.json();
 }
@@ -1239,7 +1533,7 @@ async function loadAgents(){
     empty.innerHTML=`<div class="empty" style="margin-top:14px">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/><path d="M7 10l5 5 5-5M12 15V3"/></svg>
       <div class="et">尚未登記任何 coding agent / IDE</div>
-      <div class="es">手動填寫上方表單新增（例如 Codex / Claude Code / OpenCode 指向 127.0.0.1:18317）。撳「掃描連接」即時探測各 agent 嘅連通狀態與延遲。</div></div>`;
+      <div class="es">手動填寫上方表單新增（例如 Codex / Claude Code / OpenCode 指向 127.0.0.1:18317）。點擊「掃描連接」即可即時探測各 Agent 的連通狀態與延遲。</div></div>`;
     return;
   }
   agents.forEach(ag=>{
@@ -1262,7 +1556,7 @@ async function loadAgents(){
     body.appendChild(tr);
   });
   body.querySelectorAll('.del-btn').forEach(b=>b.addEventListener('click',async()=>{
-    if(!confirm('刪除呢個 agent 登記？'))return;
+    if(!confirm('確定刪除此 Agent 登記？'))return;
     if(USE_DEMO){ const i=DEMO_AGENTS.findIndex(x=>x.id==b.dataset.id); if(i>=0)DEMO_AGENTS.splice(i,1); loadAgents(); }
     else{ await api('DELETE',`/api/agents/${b.dataset.id}`); loadAgents(); }
   }));
@@ -1272,14 +1566,14 @@ async function loadAgents(){
     catch(e){ alert('輪換失敗：'+e); }
   }));
   body.querySelectorAll('.tok-btn.revoke').forEach(b=>b.addEventListener('click',async()=>{
-    if(!confirm('撤銷呢個 agent 嘅 token？撤銷後佢哋要用新 token 先入到門。'))return;
+    if(!confirm('確定撤銷此 Agent 的 token？撤銷後須使用新 token 才能重新連線。'))return;
     if(USE_DEMO){ alert('演示模式：未真正撤銷'); return; }
     try{ await api('DELETE',`/api/agents/${b.dataset.id}/token`); alert('已撤銷 token'); }
     catch(e){ alert('撤銷失敗：'+e); }
   }));
   body.querySelectorAll('.tok-btn.status').forEach(b=>b.addEventListener('click',async()=>{
     if(USE_DEMO){ alert('演示模式：未接 live'); return; }
-    try{ const r=await api('GET',`/api/agents/${b.dataset.id}/token/status`); alert(r.exists?'呢個 agent 已有 token':'呢個 agent 暫時無 token（撳「輪換」生成）'); }
+    try{ const r=await api('GET',`/api/agents/${b.dataset.id}/token/status`); alert(r.exists?'此 Agent 已有 token':'此 Agent 目前無 token（點擊「輪換」生成）'); }
     catch(e){ alert('查詢失敗：'+e); }
   }));
 }
@@ -1293,10 +1587,11 @@ $('#token-modal').addEventListener('click',e=>{ if(e.target.id==='token-modal') 
 $('#token-copy').addEventListener('click',async()=>{
   const t=$('#token-text').textContent;
   try{ await navigator.clipboard.writeText(t); $('#token-copy').textContent='已複製'; setTimeout(()=>{ $('#token-copy').textContent='複製'; },1500); }
-  catch(e){ alert('複製失敗，請人手揀選：'+t); }
+  catch(e){ alert('複製失敗，請手動選取：'+t); }
 });
 $('#agent-form').addEventListener('submit',async e=>{
   e.preventDefault();
+  console.log('[KR] agent-form submit, SESSION_TOKEN=', !!SESSION_TOKEN);
   const f=e.target;
   const payload={name:f.name.value.trim(),type:f.type.value,api_base_url:f.api_base_url.value.trim(),
     config_path:f.config_path.value.trim(),credential_id:f.credential_id.value?Number(f.credential_id.value):null};
@@ -1308,6 +1603,7 @@ $('#agent-form').addEventListener('submit',async e=>{
 /* 掃描連接：對每個 agent 嘅 api_base_url 做真·連通性探測（live 模式出真網，trust_env=False 避死 proxy） */
 $('#agent-scan').addEventListener('click', async ()=>{
   const btn=$('#agent-scan'); btn.classList.add('busy'); const old=btn.textContent; btn.textContent='掃描中…';
+  console.log('[KR] agent-scan clicked, SESSION_TOKEN=', !!SESSION_TOKEN);
   try{
     if(USE_DEMO){
       loadAgents();
@@ -1341,7 +1637,7 @@ async function loadUsers(){
     empty.innerHTML=`<div class="empty" style="margin-top:14px">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0"/></svg>
       <div class="et">尚無其他用戶</div>
-      <div class="es">用上方表單新增 user（admin 或 viewer）。最後一個 user 唔可以刪除。</div></div>`;
+      <div class="es">用上方表單新增 user（admin 或 viewer）。最後一個使用者不可刪除。</div></div>`;
     return;
   }
   users.forEach(u=>{
@@ -1357,7 +1653,7 @@ async function loadUsers(){
     body.appendChild(tr);
   });
   body.querySelectorAll('.del-btn').forEach(b=>b.addEventListener('click',async()=>{
-    if(!confirm('刪除呢個用戶？佢嘅所有 token 會即時作廢。'))return;
+    if(!confirm('確定刪除此使用者？其所有 token 將立即失效。'))return;
     if(USE_DEMO){ const i=DEMO_USERS.findIndex(x=>x.id==b.dataset.id); if(i>=0)DEMO_USERS.splice(i,1); loadUsers(); }
     else{ await api('DELETE',`/api/users/${b.dataset.id}`); loadUsers(); }
   }));
@@ -1394,7 +1690,7 @@ async function loadServiceTokens(){
     empty.innerHTML=`<div class="empty" style="margin-top:14px">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="8" r="4"/><path d="M11 11l8 8"/></svg>
       <div class="et">尚未發出任何 Service Token</div>
-      <div class="es">Service Token 係 M2M 長期憑證，畀 ToolJet / WorkBuddy 等整合穩定接入 /api（豁免 15 分閒置自鎖）。用上方表單發卡。</div></div>`;
+      <div class="es">Service Token 為 M2M 長期憑證，供 ToolJet / WorkBuddy 等整合穩定接入 /api（豁免 15 分鐘閒置自鎖）。請使用上方表單發卡。</div></div>`;
     return;
   }
   toks.forEach(t=>{
@@ -1415,12 +1711,12 @@ async function loadServiceTokens(){
     body.appendChild(tr);
   });
   body.querySelectorAll('.st-revoke').forEach(b=>b.addEventListener('click',async()=>{
-    if(!confirm('撤銷呢張 Service Token？即時失效，但保留審計紀錄。'))return;
+    if(!confirm('確定撤銷此 Service Token？將立即失效，但保留審計紀錄。'))return;
     if(USE_DEMO){ const i=DEMO_SERVICE_TOKENS.findIndex(x=>x.id==b.dataset.id); if(i>=0){DEMO_SERVICE_TOKENS[i].active=false;} loadServiceTokens(); }
     else{ await api('POST',`/api/service-tokens/${b.dataset.id}/revoke`); loadServiceTokens(); }
   }));
   body.querySelectorAll('.st-del').forEach(b=>b.addEventListener('click',async()=>{
-    if(!confirm('永久刪除呢張 Service Token（連審計紀錄一齊清）？'))return;
+    if(!confirm('確定永久刪除此 Service Token（包含審計紀錄）？'))return;
     if(USE_DEMO){ const i=DEMO_SERVICE_TOKENS.findIndex(x=>x.id==b.dataset.id); if(i>=0)DEMO_SERVICE_TOKENS.splice(i,1); loadServiceTokens(); }
     else{ await api('DELETE',`/api/service-tokens/${b.dataset.id}`); loadServiceTokens(); }
   }));
@@ -1457,7 +1753,7 @@ async function loadSearch(){
   empty.innerHTML='搜尋中…';
   api('GET','/api/search',null,{q,type,limit:20,offset:0}).then(r=>{
     empty.innerHTML='';
-    if(!r.items||r.items.length===0){ empty.innerHTML='冇結果'; return; }
+    if(!r.items||r.items.length===0){ empty.innerHTML='無結果'; return; }
     r.items.forEach(it=>{
       const tr=document.createElement('tr');
       tr.innerHTML='<td>'+it.src+'</td><td>'+(it.title||'—')+'</td><td>'+(it.category||it.provider||'—')+'</td><td>'+(it.updated_at||'—')+'</td>';
@@ -1483,8 +1779,8 @@ async function loadTrends(){
   const series=data.series||[];
   const chart=data.chart||[];
   if(series.length===0 && chart.length===0){
-    empty.innerHTML='冇數據';
-    chartBox.innerHTML='<div class="empty" style="margin-top:14px"><div class="et">暫時冇事件數據</div><div class="es">代理開始經 KeyRelay 轉發請求後，呢度會顯示各 provider 嘅用量趨勢線圖。</div></div>';
+    empty.innerHTML='無資料';
+    chartBox.innerHTML='<div class="empty" style="margin-top:14px"><div class="et">暫時無事件資料</div><div class="es">代理開始經 KeyRelay 轉發請求後，此處會顯示各 provider 的用量趨勢線圖。</div></div>';
     return;
   }
   series.forEach(row=>{
@@ -1629,7 +1925,7 @@ $('#search-form').addEventListener('submit',async e=>{
   body.innerHTML=''; empty.innerHTML='搜尋中…';
   api('GET','/api/search',null,{q,type,limit:20,offset:0}).then(r=>{
     empty.innerHTML='';
-    if(!r.items||r.items.length===0){ empty.innerHTML='冇結果'; return; }
+    if(!r.items||r.items.length===0){ empty.innerHTML='無結果'; return; }
     r.items.forEach(it=>{
       const tr=document.createElement('tr');
       tr.innerHTML='<td>'+it.src+'</td><td>'+(it.title||'—')+'</td><td>'+(it.category||it.provider||'—')+'</td><td>'+(it.updated_at||'—')+'</td>';
@@ -1649,7 +1945,7 @@ function setView(v){
   $('#view-trends').style.display = v==='trends'?'block':'none';
   $('#view-settings').style.display = v==='settings'?'block':'none';
   $('#view-search').style.display = v==='search'?'block':'none';
-  $('#view-title').textContent = v==='vault'?'憑證庫':v==='agents'?'代理管理':v==='search'?'搜尋':v==='users'?'用戶管理':v==='service-tokens'?'服務憑證':v==='settings'?'設定':v==='trends'?'趨勢 / 匯出':'儀表板';
+  $$('#view-title').textContent = v==='vault'?t('vaultTitle'):v==='agents'?t('agentsTitle'):v==='search'?t('navSearch'):v==='users'?t('navUsers'):v==='service-tokens'?t('navSvcTok'):v==='settings'?t('navSettings'):v==='trends'?t('navTrends'):t('dashTitle');
   $('#view-crumb').textContent = v==='vault'?'Phase 2 · 路由權重編輯（priority / weight 即時改）':v==='agents'?'Phase 1 · 手動新增 + 狀態監控':v==='search'?'跨憑證 / 代理 / 事件':v==='users'?'Phase 2D · 多 user 管理（admin 專用）':v==='service-tokens'?'Phase 2E · M2M 長期憑證（admin 專用）':v==='settings'?'Phase 3 · 本地設定':'營運概覽 · 本地優先';
   if(v==='agents') loadAgents();
   if(v==='search') loadSearch();
@@ -1779,7 +2075,7 @@ $('#setup-form').addEventListener('submit', async (e)=>{
   const password = fd.get('password');
   const confirm = fd.get('confirm');
   if(!username || !password || !confirm){ alert('請填所有欄位'); return; }
-  if(password !== confirm){ alert('兩次密碼唔夾'); return; }
+  if(password !== confirm){ alert('兩次密碼不符'); return; }
   if(password.length < 8){ alert('主密碼至少 8 個字元'); return; }
   try{
     const r = await fetch('/api/setup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username,password,confirm})});
@@ -1819,67 +2115,108 @@ $('#refresh-btn').addEventListener('click',load);
 /* 頂層 error boundary：確保就算 load() crash 都唔會拖死頁面 */
 try{ load(); }catch(e){ console.error('[KR] load() crash:',e); document.body.insertAdjacentHTML('afterbegin','<div style="position:fixed;top:0;left:0;right:0;background:#c53030;color:#fff;padding:8px 14px;font:13px/1.4 system-ui;z-index:99999">⚠ KeyRelay JS error: '+String(e).replace(/</g,'\\&lt;')+' <small style="opacity:.6">(Console 有詳情)</small></div>'); }
 setInterval(function(){ try{ load(); }catch(e){ console.error('[KR] interval load crash:',e); } }, 30000);
+
+// 暴露畀 inline onclick 用：成個 app 包喺 DOMContentLoaded callback 入面，
+// 函式預設只喺個 callback 作用域；HTML 入面 onclick="editVaultCred(...)" 喺 global 搵唔到 → 掛落 window。
+// 函式本身 closure 住 api/load，叫得出去。
+window.editVaultCred = editVaultCred;
+window.deleteVaultCred = deleteVaultCred;
+window.discoverVaultCred = discoverVaultCred;
+/* i18n exports for inline handlers / debug */
+window.setLang = setLang;
+window.CUR_LANG = CUR_LANG;
+window.t = t;
+
+/* Sidebar collapse toggle */
+(function(){
+  const sb=$('.side');
+  const btn=$('#side-toggle');
+  if(!sb||!btn)return;
+  const KEY='kr_sidebar_closed';
+  function apply(v){
+    if(v){sb.classList.add('collapsed');btn.textContent='☰';document.querySelector('.app').classList.add('sidebar-collapsed');}
+    else{sb.classList.remove('collapsed');btn.textContent='☰';document.querySelector('.app').classList.remove('sidebar-collapsed');}
+    try{localStorage.setItem(KEY,v?'1':'0');}catch(e){}
+  }
+  try{apply(localStorage.getItem(KEY)==='1');}catch(e){}
+  btn.addEventListener('click',()=>{
+    const now=!sb.classList.contains('collapsed');
+    apply(now);
+  });
+})();
+/* Language toggle */
+(function(){
+  const btn=document.getElementById('lang-toggle');
+  if(!btn)return;
+  btn.addEventListener('click',()=>{ setLang(CUR_LANG==='zh'?'en':'zh'); });
+})();
+/* 初始套用語言（含 EN 用戶首次載入） */
+setLang(CUR_LANG);
 });
 </script>
 <!-- 憑證 新增/編輯 modal（含「測試」驗證） -->
 <div id="cred-modal" class="modal" hidden>
   <div class="modal-box">
     <h3 id="cred-modal-title">新增 Key</h3>
-    <p class="modal-sub">填 API Key + Endpoint，撳「測試」即證明 key 掂（HTTP 200）並拉到該帳號嘅模型清單。</p>
-    <div class="fld"><label>名稱</label><input id="c-name" placeholder="例如：NVIDIA NIM 主帳號" /></div>
-    <div class="fld"><label>分類</label><input id="c-cat" placeholder="未分類" /></div>
-    <div class="fld"><label>標籤（逗號分隔）</label><input id="c-tags" placeholder="prod, llm" /></div>
-    <div class="fld"><label>API Key / Token</label><input id="c-secret" type="password" placeholder="API Key / Token" autocomplete="off" /></div>
-    <div class="fld">
-      <label>Endpoint（API Base URL）</label>
-      <input id="c-endpoint" placeholder="https://integrate.api.nvidia.com/v1" />
-      <span class="hint">寫唔寫 /v1 都得；留空＝用系統預設 upstream</span>
+    <p class="modal-sub" data-i18n="modalDesc">填寫 API Key 與 Endpoint，執行「測試」即可驗證金鑰有效性（HTTP 200）並取得該帳號的模型清單。</p>
+    <div class="cred-form">
+      <div class="fld"><label data-i18n="lblName">名稱</label><input id="c-name" placeholder="例如：NVIDIA NIM 主帳號" /></div>
+      <div class="fld"><label data-i18n="lblCat">分類</label><input id="c-cat" placeholder="未分類" /></div>
+      <div class="fld"><label data-i18n="lblTags">標籤（逗號分隔）</label><input id="c-tags" placeholder="prod, llm" /></div>
+      <div class="fld" style="position:relative">
+        <label data-i18n="lblSecret">API Key / Token</label>
+        <div class="pwd-wrap"><input id="c-secret" type="password" placeholder="API Key / Token" autocomplete="off" /><button id="c-secret-eye" class="pwd-eye" type="button" title="顯示／隱藏">👁</button></div>
+      </div>
+      <div class="fld">
+        <label data-i18n="lblEndpoint">Endpoint（API Base URL）</label>
+        <input id="c-endpoint" placeholder="https://integrate.api.nvidia.com/v1" />
+        <span class="hint" data-i18n="hintEndpoint">是否包含 /v1 皆可；留空則使用系統預設 upstream</span>
+      </div>
+      <div class="fld"><label data-i18n="lblExpiry">到期日（可選）</label><input id="c-expiry" type="date" /></div>
+      <div class="fld">
+        <label data-i18n="lblModel">模型</label>
+        <select id="cred-model-select"><option value="">— 執行「測試」後自動填入 —</option></select>
+        <span class="hint" data-i18n="hintModel">測試後會列出該帳號的模型；選擇後再次測試可實測該模型是否回傳 HTTP 200</span>
+      </div>
+      <div id="cred-test-result" class="cred-test-result" hidden></div>
+      <div class="modal-actions">
+        <span id="cred-err" class="cred-err"></span>
+        <button id="cred-test" class="add-btn" type="button" data-i18n="btnTest">測試</button>
+        <button id="cred-cancel" class="cred-btn" type="button" data-i18n="btnCancel">取消</button>
+        <button id="cred-save" class="add-btn" type="button" data-i18n="btnSave">儲存</button>
+      </div>
     </div>
-    <div class="fld"><label>到期日（可選）</label><input id="c-expiry" type="date" /></div>
-    <div class="fld">
-      <label>模型</label>
-      <select id="cred-model-select"><option value="">— 撳「測試」後自動填入 —</option></select>
-      <span class="hint">測試後會列出該帳號嘅模型；揀一個再撳測試，可實測該 model 出 HTTP 200</span>
-    </div>
-    <div id="cred-test-result" class="cred-test-result" hidden></div>
-    <div class="modal-actions">
-      <span id="cred-err" class="cred-err"></span>
-      <button id="cred-test" class="add-btn" type="button">測試</button>
-      <button id="cred-cancel" class="cred-btn" type="button">取消</button>
-      <button id="cred-save" class="add-btn" type="button">儲存</button>
-    </div>
-  </div>
 </div>
 
 <!-- Token 明文彈窗：rotate 後只顯一次 -->
 <div id="token-modal" class="modal" hidden>
   <div class="modal-box">
-    <h3>API Token（只顯一次）</h3>
-    <p class="modal-sub">複製落你嘅整合配置（例如 ToolJet / WorkBuddy 嘅 API key 欄位，或 agent 配置）。關咗就再睇唔到，要再輪換。</p>
-    <div class="token-show"><code id="token-text"></code><button id="token-copy" class="tok-copy">複製</button></div>
-    <div class="modal-actions"><button id="token-close" class="tok-close">我記低咗，關咗</button></div>
+    <h3 data-i18n="tokTitle">API Token（只顯一次）</h3>
+    <p class="modal-sub" data-i18n="tokDesc">請複製至您的整合設定（例如 ToolJet / WorkBuddy 的 API key 欄位，或 Agent 配置）。關閉後將無法再次檢視，需重新輪換。</p>
+    <div class="token-show"><code id="token-text"></code><button id="token-copy" class="tok-copy" data-i18n="btnCopy">複製</button></div>
+    <div class="modal-actions"><button id="token-close" class="tok-close" data-i18n="tokClose">已記錄，關閉</button></div>
   </div>
 </div>
 
 <!-- Login Modal -->
 <div id="login-modal" class="modal" hidden>
   <div class="modal-box">
-    <h3>登入 KeyRelay 鑰驛</h3>
+    <h3 data-i18n="loginTitle">登入 KeyRelay 鑰驛</h3>
     <form id="login-form" autocomplete="off">
       <div class="fld" style="margin-bottom:14px">
-        <label>用戶名</label>
+        <label data-i18n="lblUsername">用戶名</label>
         <input name="username" type="text" required autocomplete="username" placeholder="admin" />
       </div>
       <div class="fld" style="margin-bottom:14px">
-        <label>密碼</label>
+        <label data-i18n="lblPassword">密碼</label>
         <input name="password" type="password" required autocomplete="current-password" placeholder="主密碼" />
       </div>
       <div class="modal-actions">
-        <button type="submit" class="tok-copy" style="flex:1">登入</button>
+        <button type="submit" class="tok-copy" style="flex:1" data-i18n="btnLogin">登入</button>
       </div>
     </form>
     <p class="modal-sub" style="margin-top:12px;font-size:11px;text-align:center;color:var(--txt-3)">
-      首次使用？<button type="button" id="switch-to-setup" style="background:none;border:none;color:var(--signal);cursor:pointer;text-decoration:underline">建立新保險庫</button>
+      <span data-i18n="setupPrefix">首次使用？</span><button type="button" id="switch-to-setup" style="background:none;border:none;color:var(--signal);cursor:pointer;text-decoration:underline" data-i18n="setupLink">建立新保險庫</button>
     </p>
   </div>
 </div>

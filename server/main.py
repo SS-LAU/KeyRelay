@@ -250,8 +250,11 @@ async def origin_guard(request: Request, call_next):
     path = request.url.path
     if path.startswith("/api") and path not in _PREAUTH_PATHS:
         origin = request.headers.get("origin")
-        if origin != config.EXPECTED_ORIGIN:
-            # 兩類客戶端豁免 origin 硬檢：
+        # same-origin（冇 Origin header 或 Origin 夾）一律放過——DNS rebinding 攻擊嚟自
+        # *第唔同* origin（攻擊者 domain），自己人（dashboard same-origin）唔使查 token。
+        # 真正嘅登入檢查留畀 endpoint 嘅 _auth（冇 JWT → 401）。
+        if origin is not None and origin != config.EXPECTED_ORIGIN:
+            # cross-origin 先嚴檢：兩類客戶端豁免
             #  1) Phase 2E M2M service token（ToolJet / WorkBuddy / curl）：唔經瀏覽器，
             #     根本冇 Origin header，硬檢會一律 403。只放行「hash 對得上嘅有效 service token」，
             #     唔可以純因為「有 Authorization header」就放行（否則等同拆咗 DNS rebinding 防線）。
@@ -1547,7 +1550,17 @@ def api_metrics_history(
     return db.get_metrics_history(window=window, granularity=granularity)
 
 
-app.mount("/", StaticFiles(directory=config.STATIC_DIR, html=True), name="static")
+class NoCacheStaticFiles(StaticFiles):
+    """StaticFiles that adds Cache-Control: no-cache so the dashboard is never
+    served from a stale browser cache after a UI update (prevents 'UI didn't change')."""
+
+    async def get_response(self, path: str, scope):
+        response = await super().get_response(path, scope)
+        response.headers.setdefault("Cache-Control", "no-cache")
+        return response
+
+
+app.mount("/", NoCacheStaticFiles(directory=config.STATIC_DIR, html=True), name="static")
 
 
 if __name__ == "__main__":
