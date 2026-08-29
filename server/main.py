@@ -51,6 +51,13 @@ _notify_task = None
 @asynccontextmanager
 async def lifespan(app: "FastAPI"):
     global _health_task, _agent_scan_task, _metric_snapshot_task
+    # Auto-unseal：嘗試從 macOS Keychain 讀取 KEK 自動解鎖（重啟免密碼）
+    if db.is_setup():
+        _auto_dek = db.auto_unlock()
+        if _auto_dek:
+            UNLOCKED["dek"] = _auto_dek
+            engine.set_unlocked()
+            engine.refresh_pool(_auto_dek)
     if config.HEALTH_CHECK_ENABLED:
         _health_task = asyncio.create_task(_health_check_loop())
     if config.AGENT_SCAN_ENABLED:
@@ -442,6 +449,8 @@ def api_setup(req: SetupReq):
     UNLOCKED["dek"] = dek
     engine.set_unlocked()
     engine.refresh_pool(dek)
+    # Auto-unseal：將 vault-level KEK 存入 macOS Keychain（重啟後免密碼）
+    db.save_kek_to_keychain(db.crypto.derive_kek(req.password.encode("utf-8"), db.crypto._unb64(db.meta_get("salt"))))
     token = _jwt.create({"sub": admin_id, "role": "admin"}, _jwt.get_secret())
     # 全新 bootstrap 分支 recovery_key 有值；migrate 分支已 explicit 設 None（舊 vault 無 recovery key）
     return {"session": token, "csrf": token, "recovery_key": recovery_key,
@@ -459,6 +468,8 @@ def api_login(req: LoginReq):
     UNLOCKED["dek"] = dek
     engine.set_unlocked()
     engine.refresh_pool(dek)
+    # Auto-unseal：將 vault-level KEK 存入 macOS Keychain
+    db.save_kek_to_keychain(db.crypto.derive_kek(req.password.encode("utf-8"), db.crypto._unb64(db.meta_get("salt"))))
     token = _jwt.create({"sub": u["id"], "role": u["role"]}, _jwt.get_secret())
     return {"session": token, "csrf": token, "role": u["role"]}
 
@@ -466,7 +477,8 @@ def api_login(req: LoginReq):
 @app.post("/api/lock")
 def api_lock(dek: bytes = Depends(_auth)):
     UNLOCKED["dek"] = None
-    engine.lock()  # 清 KeyPool 明文、vault → LOCKED（valid token + locked → 503 仍然成立）
+    engine.lock()  # 清 KeyPool 明文、vault → LOCKED
+    db.remove_kek_from_keychain()  # 清 Keychain KEK（強制下次手動解鎖）
     return {"ok": True}
 
 

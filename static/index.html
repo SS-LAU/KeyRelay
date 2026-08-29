@@ -494,49 +494,49 @@ tr.flash td{animation:flash 1.6s ease}
             <div class="fc" id="fc"></div>
           </div>
           <div class="panel span12" id="m-tokens">
-            <div class="pk">Token 用量（僅非串流成功請求）</div>
+            <div class="pk" data-i18n="tokUsageTitle">Token 用量（僅非串流成功請求）</div>
             <div class="tok">
-              <div class="tok-row"><span>Prompt</span><b id="t-prompt">—</b></div>
-              <div class="tok-row"><span>Completion</span><b id="t-completion">—</b></div>
-              <div class="tok-row"><span>Total</span><b id="t-total">—</b></div>
+              <div class="tok-row"><span data-i18n="tokPrompt">Prompt</span><b id="t-prompt">—</b></div>
+              <div class="tok-row"><span data-i18n="tokCompletion">Completion</span><b id="t-completion">—</b></div>
+              <div class="tok-row"><span data-i18n="tokTotal">Total</span><b id="t-total">—</b></div>
             </div>
           </div>
 
         <!-- Price compare (Phase 3.1) -->
-        <div class="shead"><h2 data-i18n="dashHPrice">比價參考</h2><span class="hint">來源 /api/price-compare · prompt 1K + completion 500 之 USD 預估</span></div>
+        <div class="shead"><h2 data-i18n="dashHPrice">比價參考</h2><span class="hint" data-i18n="priceHint">來源 /api/price-compare · prompt 1K + completion 500 之 USD 預估</span></div>
         <div class="grid">
           <div class="panel span12" id="m-pricecmp">
-            <div class="pk">同樣 prompt，邊個 model 最平？ <span id="pc-cheapest" class="hint"></span></div>
+            <div class="pk" data-i18n="priceQ">同樣 prompt，邊個 model 最平？ <span id="pc-cheapest" class="hint"></span></div>
             <div class="tablewrap" style="margin-top:8px"><table>
-              <thead><tr><th>Model</th><th>In/1K</th><th>Out/1K</th><th>預估 USD</th><th>Providers</th><th>Context</th><th>Latency (avg)</th></tr></thead>
+              <thead><tr><th data-i18n="thModel">Model</th><th data-i18n="thIn1K">In/1K</th><th data-i18n="thOut1K">Out/1K</th><th data-i18n="thUsd">預估 USD</th><th data-i18n="thProviders">Providers</th><th data-i18n="thContext">Context</th><th data-i18n="thLatency">Latency (avg)</th></tr></thead>
               <tbody id="pc-body"><tr><td colspan="7" style="text-align:center;color:var(--txt-3);padding:14px">載入中…</td></tr></tbody>
             </table></div>
           </div>
         </div>
 
         <!-- Provider-key health grid -->
-        <div class="shead"><h2 data-i18n="dashHHealth">憑證健康</h2><span class="count" id="hk-count">0 keys</span><span class="hint">來源 /api/health + /api/metrics.by_key</span></div>
+        <div class="shead"><h2 data-i18n="dashHHealth">憑證健康</h2><span class="count" id="hk-count">0 keys</span><span class="hint" data-i18n="healthHint">來源 /api/health + /api/metrics.by_key</span></div>
         <div class="tablewrap">
           <table>
-            <thead><tr><th>名稱</th><th>Provider</th><th>分類 / 標籤</th><th>健康</th><th>成功</th><th>失敗</th><th>Tokens</th><th>到期</th></tr></thead>
+            <thead><tr><th data-i18n="thName">名稱</th><th data-i18n="thProv">Provider</th><th data-i18n="thCatTag">分類 / 標籤</th><th data-i18n="thHealth">健康</th><th data-i18n="thOk">成功</th><th data-i18n="thFail">失敗</th><th data-i18n="thTokens">Tokens</th><th data-i18n="thExpiry">到期</th></tr></thead>
             <tbody id="health-body"></tbody>
           </table>
         </div>
 
         <!-- Check-in 狀態 -->
-        <div class="shead"><h2 data-i18n="dashHCheckin">Check-in 狀態</h2><span class="count" id="checkin-count">0 keys</span><span class="hint">來源 /api/health（check-in 間隔 / Miss 計數）</span></div>
+        <div class="shead"><h2 data-i18n="dashHCheckin">Check-in 狀態</h2><span class="count" id="checkin-count">0 keys</span><span class="hint" data-i18n="checkinHint">來源 /api/health（check-in 間隔 / Miss 計數）</span></div>
         <div class="tablewrap">
           <table>
-            <thead><tr><th>名稱</th><th>Provider</th><th>最後 check-in</th><th>Miss 計數</th><th>健康</th></tr></thead>
+            <thead><tr><th data-i18n="thName">名稱</th><th data-i18n="thProv">Provider</th><th data-i18n="thLastCi">最後 check-in</th><th data-i18n="thMissCnt">Miss 計數</th><th data-i18n="thHealth">健康</th></tr></thead>
             <tbody id="checkin-body"></tbody>
           </table>
         </div>
 
         <!-- Budget monitoring -->
-        <div class="shead"><h2 data-i18n="dashHBudget">額度監控</h2><span class="count" id="budget-count">0 keys</span><span class="hint">來源 /api/budget（per-key 每日 cost 上限 + 已用，超額即停用）</span></div>
+        <div class="shead"><h2 data-i18n="dashHBudget">額度監控</h2><span class="count" id="budget-count">0 keys</span><span class="hint" data-i18n="budgetHint">來源 /api/budget（per-key 每日 cost 上限 + 已用，超額即停用）</span></div>
         <div class="tablewrap">
           <table>
-            <thead><tr><th>憑證</th><th>每日上限</th><th>已用</th><th>用量</th><th>狀態</th></tr></thead>
+            <thead><tr><th data-i18n="thCred">憑證</th><th data-i18n="thDailyCap">每日上限</th><th data-i18n="thUsed">已用</th><th data-i18n="thUsage">用量</th><th data-i18n="thStatus">狀態</th></tr></thead>
             <tbody id="budget-body"></tbody>
           </table>
         </div>
@@ -551,7 +551,7 @@ tr.flash td{animation:flash 1.6s ease}
       <div id="view-vault">
         <div class="shead">
           <h2 data-i18n="hVault">憑證庫</h2>
-          <span class="hint">新增 Key 可即測試（證明 HTTP 200 + 拉真模型清單）· 由「需要處理」跳轉</span>
+          <span class="hint" data-i18n="triageHint">新增 Key 可即測試（證明 HTTP 200 + 拉真模型清單）· 由「需要處理」跳轉</span>
           <button class="add-btn" id="add-btn" type="button" data-i18n="vaultBtnAdd">＋ 新增 Key</button>
         </div>
         <div class="peek-hint">由「需要處理」跳轉而來 — 高亮行為對應項目：<b id="peek-target">—</b></div>
@@ -565,7 +565,7 @@ tr.flash td{animation:flash 1.6s ease}
 
       <!-- ============ AGENTS VIEW (Phase 1) ============ -->
       <div id="view-agents" style="display:none">
-        <div class="shead"><h2 data-i18n="hAgents">代理管理 · IDE 連接狀態</h2><span class="count" id="agent-count">0 agents</span><button class="scan-btn" id="agent-scan">⟳ 掃描連接</button><span class="hint">Phase 2 · 自動掃描連接狀態</span></div>
+        <div class="shead"><h2 data-i18n="hAgents">代理管理 · IDE 連接狀態</h2><span class="count" id="agent-count">0 agents</span><button class="scan-btn" id="agent-scan" data-i18n="btnScan">⟳ 掃描連接</button><span class="hint" data-i18n="agentScanHint">Phase 2 · 自動掃描連接狀態</span></div>
         <form class="agent-form" id="agent-form" autocomplete="off">
           <div class="fld"><label data-i18n="agentLblName">名稱</label><input name="name" placeholder="My Codex" required /></div>
           <div class="fld"><label data-i18n="agentLblType">類型</label><select name="type"><option value="codex">Codex</option><option value="claude_code">Claude Code</option><option value="opencode">OpenCode</option><option value="custom">Custom</option></select></div>
@@ -746,7 +746,29 @@ const I18N = {
     searchLblQ:'關鍵字', searchLblType:'類型',
     userLblName:'用戶名', userLblPwd:'密碼', userLblRole:'角色', userBtnAdd:'＋ 新增',
     stLblName:'名稱', stLblInt:'Integration', stLblExpiry:'過期日（可留空＝永久）', stBtnAdd:'＋ 發卡',
-    vaultBtnAdd:'＋ 新增 Key', dashSecGateway:'網關狀態', dashSecTriage:'用量 Triage', dashSecEvents:'最近事件', dashSecPrice:'價格比較', dashSecBudget:'配額預算', trendWindowLbl:'時間窗口', dashHNeeds:'需要處理', dashHMetrics:'營運指標', dashHPrice:'比價參考', dashHHealth:'憑證健康', dashHCheckin:'Check-in 狀態', dashHBudget:'額度監控'
+    vaultBtnAdd:'＋ 新增 Key', dashSecGateway:'網關狀態', dashSecTriage:'用量 Triage', dashSecEvents:'最近事件', dashSecPrice:'價格比較', dashSecBudget:'配額預算', trendWindowLbl:'時間窗口', dashHNeeds:'需要處理', dashHMetrics:'營運指標', dashHPrice:'比價參考', dashHHealth:'憑證健康',     dashHCheckin:'Check-in 狀態', dashHBudget:'額度監控',
+    tokUsageTitle:'Token 用量（僅非串流成功請求）',
+    tokPrompt:'提示詞', tokCompletion:'完成詞', tokTotal:'總計',
+    priceHint:'來源 /api/price-compare · prompt 1K + completion 500 之 USD 預估',
+    priceQ:'同樣 prompt，邊個 model 最平？',
+    thModel:'模型', thIn1K:'輸入/1K', thOut1K:'輸出/1K', thUsd:'預估 USD',
+    thProviders:'供應商', thContext:'上下文', thLatency:'延遲 (avg)',
+    healthHint:'來源 /api/health + /api/metrics.by_key',
+    thName:'名稱', thProv:'供應商', thCatTag:'分類 / 標籤',
+    thHealth:'健康', thOk:'成功', thFail:'失敗', thTokens:'Tokens', thExpiry:'到期',
+    checkinHint:'來源 /api/health（check-in 間隔 / Miss 計數）',
+    thLastCi:'最後 check-in', thMissCnt:'Miss 計數',
+    budgetHint:'來源 /api/budget（per-key 每日 cost 上限 + 已用，超額即停用）',
+    thCred:'憑證', thDailyCap:'每日上限', thUsed:'已用', thUsage:'用量', thStatus:'狀態',
+    optUnbound:'— 未綁定 —', optTestFirst:'— 執行「測試」後自動填入 —',
+    scanScanning:'掃描中…', scanFail:'掃描失敗：',
+    agentEmpty:'手動填寫上方表單新增（例如 Codex / Claude Code / OpenCode 指向 127.0.0.1:18317）。點擊「掃描連接」即可即時探測各 Agent 的連通狀態與延遲。',
+    userEmpty:'用上方表單新增 user（admin 或 viewer）。最後一個使用者不可刪除。',
+    addFail:'新增失敗：', expLoginFirst:'✗ 請先登入再匯出', expExporting:'匯出中…',
+    credPhKeep:'（留空＝保留原有金鑰）', credPhNew:'API Key / Token',
+    eyeTitle:'顯示／隱藏',
+    agentScanHint:'Phase 2 · 自動掃描連接狀態',
+    btnExportEvents:'⬇ 匯出 events CSV', btnExportMetrics:'⬇ 匯出 metrics CSV'
   },
   en: {
     brand:'KeyRelay', brandSub:'Gateway · Local First',
@@ -799,7 +821,29 @@ const I18N = {
     searchLblQ:'Keyword', searchLblType:'Type',
     userLblName:'Username', userLblPwd:'Password', userLblRole:'Role', userBtnAdd:'+ Add',
     stLblName:'Name', stLblInt:'Integration', stLblExpiry:'Expiry (blank = permanent)', stBtnAdd:'+ Issue',
-    vaultBtnAdd:'+ Add Key', dashSecGateway:'Gateway Status', dashSecTriage:'Usage Triage', dashSecEvents:'Recent Events', dashSecPrice:'Price Compare', dashSecBudget:'Quota Budget', trendWindowLbl:'Time Window', dashHNeeds:'Needs Attention', dashHMetrics:'Operations Metrics', dashHPrice:'Price Reference', dashHHealth:'Credential Health', dashHCheckin:'Check-in Status', dashHBudget:'Quota Monitor'
+    vaultBtnAdd:'+ Add Key', dashSecGateway:'Gateway Status', dashSecTriage:'Usage Triage', dashSecEvents:'Recent Events', dashSecPrice:'Price Compare', dashSecBudget:'Quota Budget', trendWindowLbl:'Time Window', dashHNeeds:'Needs Attention', dashHMetrics:'Operations Metrics', dashHPrice:'Price Reference', dashHHealth:'Credential Health',     dashHCheckin:'Check-in Status', dashHBudget:'Quota Monitor',
+    tokUsageTitle:'Token Usage (non-stream successful only)',
+    tokPrompt:'Prompt', tokCompletion:'Completion', tokTotal:'Total',
+    priceHint:'Source: /api/price-compare · est. USD for prompt 1K + completion 500',
+    priceQ:'Same prompt, which model is cheapest?',
+    thModel:'Model', thIn1K:'In/1K', thOut1K:'Out/1K', thUsd:'Est. USD',
+    thProviders:'Providers', thContext:'Context', thLatency:'Latency (avg)',
+    healthHint:'Source: /api/health + /api/metrics.by_key',
+    thName:'Name', thProv:'Provider', thCatTag:'Cat / Tags',
+    thHealth:'Health', thOk:'Success', thFail:'Fail', thTokens:'Tokens', thExpiry:'Expiry',
+    checkinHint:'Source: /api/health (check-in interval / miss count)',
+    thLastCi:'Last Check-in', thMissCnt:'Miss Count',
+    budgetHint:'Source: /api/budget (daily per-key cap + used, over-limit = disable)',
+    thCred:'Credential', thDailyCap:'Daily Cap', thUsed:'Used', thUsage:'Usage', thStatus:'Status',
+    optUnbound:'— Unbound —', optTestFirst:'— Run "Test" to auto-fill —',
+    scanScanning:'Scanning…', scanFail:'Scan failed: ',
+    agentEmpty:'Add agents manually via the form above (e.g., Codex / Claude Code / OpenCode → 127.0.0.1:18317). Click "Scan Connection" to probe connectivity and latency.',
+    userEmpty:'Add users via the form above (admin or viewer). The last user cannot be deleted.',
+    addFail:'Add failed: ', expLoginFirst:'✗ Please sign in to export', expExporting:'Exporting…',
+    credPhKeep:'(blank = keep existing key)', credPhNew:'API Key / Token',
+    eyeTitle:'Show/Hide',
+    agentScanHint:'Phase 2 · Auto-scan connection status',
+    btnExportEvents:'⬇ Export events CSV', btnExportMetrics:'⬇ Export metrics CSV'
   }
 };
 const LANG_KEY = 'kr_lang';
@@ -813,11 +857,11 @@ function applyI18n(){
   });
 }
 function setLang(l){
-  if(l!==CUR_LANG && (l==='zh'||l==='en')){
-    CUR_LANG=l;
-    try{localStorage.setItem(LANG_KEY,l);}catch(e){}
-    var lb=document.getElementById('lang-toggle'); if(lb) lb.textContent= l==='zh'?'EN':'中';
-  }
+  if(l!=='zh'&&l!=='en') l='zh';
+  var changed = (l !== CUR_LANG);
+  CUR_LANG = l;
+  try{localStorage.setItem(LANG_KEY,l);}catch(e){}
+  var lb=document.getElementById('lang-toggle'); if(lb) lb.textContent= l==='zh'?'EN':'中';
   /* 以下無論是否切換都執行：確保初始載入（含 EN 用戶）亦正確套用 */
   applyI18n();
   /* Update view title from active nav */
@@ -842,7 +886,8 @@ function setLang(l){
   /* Update buttons */
   var rb=document.getElementById('refresh-btn'); if(rb) rb.textContent=t('refresh');
   var tb=document.getElementById('cred-test'); if(tb) tb.textContent=t('btnTest');
-  var ab=document.getElementById('agent-scan'); if(ab) ab.textContent=t('agentScan');
+  var ab=document.getElementById('agent-scan'); if(ab) ab.textContent=t('btnScan');
+  /* Dynamic labels: token usage rows (data-i18n spans handled by applyI18n above) */
   /* Version */
   var ve=document.getElementById('app-version'); if(ve) ve.textContent=t('verPrefix')+APP_VERSION;
 }
@@ -1281,11 +1326,11 @@ function escHtml(s){ return String(s).replace(/[&<>"]/g, m => ({'&':'&amp;','<':
 function openCredModal(editId){
   const m = $('#cred-modal');
   if(!m){ console.error('cred-modal 標記缺失'); return; }
-  $('#cred-modal-title').textContent = editId ? '編輯 Key' : '新增 Key';
+  $('#cred-modal-title').textContent = editId ? t('modalEditKey') : t('modalNewKey');
   $('#cred-err').textContent = '';
   const out = $('#cred-test-result');
   out.hidden = true; out.textContent = ''; out.className = 'cred-test-result';
-  $('#cred-model-select').innerHTML = '<option value="">— 執行「測試」後自動填入 —</option>';
+  $('#cred-model-select').innerHTML = '<option value="">'+t('optTestFirst')+'</option>';
   if(editId){
     $('#c-name').value=''; $('#c-cat').value=''; $('#c-tags').value='';
     $('#c-secret').value=''; $('#c-expiry').value=''; $('#c-endpoint').value='';
@@ -1298,10 +1343,10 @@ function openCredModal(editId){
   }
   m.dataset.editId = editId || '';
   m.hidden = false;
-  $('#c-secret').placeholder = editId ? '（留空＝保留原有 secret）' : 'API Key / Token';
+  $('#c-secret').placeholder = editId ? t('credPhKeep') : t('credPhNew');
   /* reset eye toggle to hidden state */
   $('#c-secret').type='password';
-  const eye=$('#c-secret-eye'); if(eye){ eye.textContent='👁'; eye.title='顯示／隱藏'; }
+  const eye=$('#c-secret-eye'); if(eye){ eye.textContent='👁'; eye.title=t('eyeTitle'); }
 }
 
 /* 測試：證明 API key 有效（HTTP 200）+ 拉該帳號嘅真·模型清單 */
@@ -1527,13 +1572,13 @@ async function loadAgents(){
   }
   AGENT_CREDS=creds;
   const sel=document.querySelector('#agent-form select[name="credential_id"]');
-  sel.innerHTML='<option value="">— 未綁定 —</option>'+creds.map(c=>`<option value="${c.id}">${c.name} (${c.provider})</option>`).join('');
+  sel.innerHTML='<option value="">'+t('optUnbound')+'</option>'+creds.map(c=>`<option value="${c.id}">${c.name} (${c.provider})</option>`).join('');
   $('#agent-count').textContent=agents.length+' agents';
   if(agents.length===0){
     empty.innerHTML=`<div class="empty" style="margin-top:14px">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/><path d="M7 10l5 5 5-5M12 15V3"/></svg>
       <div class="et">尚未登記任何 coding agent / IDE</div>
-      <div class="es">手動填寫上方表單新增（例如 Codex / Claude Code / OpenCode 指向 127.0.0.1:18317）。點擊「掃描連接」即可即時探測各 Agent 的連通狀態與延遲。</div></div>`;
+      <div class="es">'+t('agentEmpty')+'</div></div>`;
     return;
   }
   agents.forEach(ag=>{
@@ -1602,7 +1647,7 @@ $('#agent-form').addEventListener('submit',async e=>{
 
 /* 掃描連接：對每個 agent 嘅 api_base_url 做真·連通性探測（live 模式出真網，trust_env=False 避死 proxy） */
 $('#agent-scan').addEventListener('click', async ()=>{
-  const btn=$('#agent-scan'); btn.classList.add('busy'); const old=btn.textContent; btn.textContent='掃描中…';
+  const btn=$('#agent-scan'); btn.classList.add('busy'); const old=btn.textContent; btn.textContent=t('scanScanning');
   console.log('[KR] agent-scan clicked, SESSION_TOKEN=', !!SESSION_TOKEN);
   try{
     if(USE_DEMO){
@@ -1615,7 +1660,7 @@ $('#agent-scan').addEventListener('click', async ()=>{
     const avg=n?Math.round(res.agents.reduce((s,a)=>s+(a.latency_ms||0),0)/n):0;
     loadAgents();
     $('#agent-count').textContent=`${n} agents · 掃描 @ ${new Date(res.scanned_at).toLocaleTimeString()} · avg ${avg}ms`;
-  }catch(e){ alert('掃描失敗：'+e); }
+  }catch(e){ alert(t('scanFail')+e); }
   finally{ btn.classList.remove('busy'); btn.textContent=old; }
 });
 
@@ -1637,7 +1682,7 @@ async function loadUsers(){
     empty.innerHTML=`<div class="empty" style="margin-top:14px">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0"/></svg>
       <div class="et">尚無其他用戶</div>
-      <div class="es">用上方表單新增 user（admin 或 viewer）。最後一個使用者不可刪除。</div></div>`;
+      <div class="es">'+t('userEmpty')+'</div></div>`;
     return;
   }
   users.forEach(u=>{
@@ -1664,7 +1709,7 @@ $('#user-form').addEventListener('submit',async e=>{
   const payload={username:f.username.value.trim(),password:f.password.value,role:f.role.value};
   if(!payload.username||!payload.password){alert('請填用戶名和密碼');return;}
   if(USE_DEMO){ DEMO_USERS.push({id:Date.now(),...payload,created_at:new Date().toISOString().slice(0,19).replace('T',' ')}); f.reset(); loadUsers(); }
-  else{ try{ await api('POST','/api/users',payload); f.reset(); loadUsers(); }catch(e){ alert('新增失敗：'+e); } }
+  else{ try{ await api('POST','/api/users',payload); f.reset(); loadUsers(); }catch(e){ alert(t('addFail')+e); } }
 });
 
 /* ---------- 服務憑證（Phase 2E：Service Token 管理 UI） ---------- */
@@ -1795,11 +1840,11 @@ async function loadTrends(){
 async function downloadExport(type){
   const st=document.getElementById('export-status');
   if(!SESSION_TOKEN){
-    st.textContent='✗ 請先登入再匯出';
+    st.textContent=t('expLoginFirst');
     setTimeout(()=>{ if(st) st.textContent=''; }, 4000);
     return;
   }
-  st.textContent='匯出中…';
+  st.textContent=t('expExporting');
   try{
     const headers={'Origin':'http://127.0.0.1:18317'};
     if(SESSION_TOKEN) headers['Authorization']='Bearer '+SESSION_TOKEN;
@@ -2175,7 +2220,7 @@ setLang(CUR_LANG);
       <div class="fld"><label data-i18n="lblExpiry">到期日（可選）</label><input id="c-expiry" type="date" /></div>
       <div class="fld">
         <label data-i18n="lblModel">模型</label>
-        <select id="cred-model-select"><option value="">— 執行「測試」後自動填入 —</option></select>
+        <select id="cred-model-select"><option value="" data-i18n="optTestFirst">— 執行「測試」後自動填入 —</option></select>
         <span class="hint" data-i18n="hintModel">測試後會列出該帳號的模型；選擇後再次測試可實測該模型是否回傳 HTTP 200</span>
       </div>
       <div id="cred-test-result" class="cred-test-result" hidden></div>

@@ -1,17 +1,93 @@
 """KeyRelay 鑰驛 — SQLite 資料層 + 保管庫高階操作。
 
 所有 credential 嘅 secret 都用 DEK(AES-256-GCM) 加密後先落碟；
-DEK 本身用 KEK 包住落碟，KEK 唔留碟；DEK 只存在解鎖後嘅記憶體。
+DEK 本身用 KEK 包住落碟，KEK 可選擇存放於 macOS Keychain（auto-unseal）；DEK 只存在解鎖後嘅記憶體。
 """
 import json
 import sqlite3
 import hmac
+import subprocess
 import datetime as dt
 from typing import Optional
 from argon2 import low_level
 from argon2.low_level import Type
 
 from . import config, crypto
+
+
+# ---------- macOS Keychain KEK（auto-unseal） ----------
+_KEYCHAIN_SVC = "com.keyrelay.kek"
+_KEYCHAIN_ACCT = "vault-auto-unseal"
+
+
+def _kek_b64(kek: bytes) -> str:
+    """KEK → base64（方便存 Keychain 字串值）。"""
+    import base64
+    return base64.b64encode(kek).decode("ascii")
+
+
+def _b64_kek(s: str) -> bytes:
+    """base64 → KEK。"""
+    import base64
+    return base64.b64decode(s.encode("ascii"))
+
+
+def save_kek_to_keychain(kek: bytes) -> bool:
+    """將 KEK 存入 macOS Keychain。成功 True / 失敗 False（跨平台兼容）。
+    唔用 -T 限制：macOS 會喺首次讀取時要求 TouchID/密碼授權（更安全）。"""
+    try:
+        b64 = _kek_b64(kek)
+        subprocess.run(
+            ["security", "add-generic-password",
+             "-s", _KEYCHAIN_SVC, "-a", _KEYCHAIN_ACCT,
+             "-w", b64,
+             "-U"],  # 更新已有條目
+            check=True, capture_output=True, timeout=10,
+        )
+        return True
+    except (FileNotFoundError, subprocess.SubprocessError, OSError):
+        return False  # 非 macOS 或 security 指令失敗 → 靜默降級
+
+
+def load_kek_from_keychain() -> Optional[bytes]:
+    """從 macOS Keychain 讀取 KEK。成功返 bytes / 失敗返 None。"""
+    try:
+        r = subprocess.run(
+            ["security", "find-generic-password",
+             "-s", _KEYCHAIN_SVC, "-a", _KEYCHAIN_ACCT, "-w"],
+            check=True, capture_output=True, text=True, timeout=10,
+        )
+        return _b64_kek(r.stdout.strip())
+    except (FileNotFoundError, subprocess.SubprocessError, OSError):
+        return None
+
+
+def remove_kek_from_keychain() -> bool:
+    """刪除 Keychain 中嘅 KEK（lock 時呼叫）。"""
+    try:
+        subprocess.run(
+            ["security", "delete-generic-password",
+             "-s", _KEYCHAIN_SVC, "-a", _KEYCHAIN_ACCT],
+            check=True, capture_output=True, timeout=10,
+        )
+        return True
+    except (FileNotFoundError, subprocess.SubprocessError, OSError):
+        return False
+
+
+def auto_unlock() -> Optional[bytes]:
+    """嘗試用 Keychain 中嘅 KEK 自動解鎖 DEK。
+    成功返 DEK bytes / 失敗（無 Keychain 或 DEK 解密失敗）返 None。
+    """
+    kek_b = load_kek_from_keychain()
+    if kek_b is None:
+        return None
+    try:
+        salt_b = crypto._unb64(meta_get("salt"))
+        enc_dek = {"nonce": meta_get("dek_nonce"), "ct": meta_get("enc_dek")}
+        return crypto.aead_decrypt(enc_dek, kek_b)
+    except Exception:
+        return None  # KEK 唔啱（可能 user 改過密碼但未更新 Keychain）
 
 
 def _conn():
@@ -302,12 +378,14 @@ def create_vault(password: str) -> str:
 
 # ---------- 解鎖 ----------
 def unlock(password: str):
-    """驗證主密碼，成功回傳 DEK（記憶體用），失敗回傳 None。"""
+    """驗證主密碼，成功回傳 DEK（記憶體用）並同步 KEK 至 Keychain（auto-unseal），失敗回傳 None。"""
     salt_b = crypto._unb64(meta_get("salt"))
     enc_dek = {"nonce": meta_get("dek_nonce"), "ct": meta_get("enc_dek")}
     kek = crypto.derive_kek(password.encode("utf-8"), salt_b)
     try:
-        return crypto.aead_decrypt(enc_dek, kek)
+        dek = crypto.aead_decrypt(enc_dek, kek)
+        save_kek_to_keychain(kek)  # auto-unseal：下次重啟免密碼
+        return dek
     except Exception:
         return None
 

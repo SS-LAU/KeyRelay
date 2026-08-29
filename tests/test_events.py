@@ -161,11 +161,15 @@ def test_events_filtered_by_type(client):
 
 
 def test_events_api_auth_required(client):
-    """events endpoint 需要 auth（無 Origin → 403，有 Origin 無 token → 401）"""
-    # 無 Origin → origin guard 403
+    """events endpoint 需要 auth（same-origin 無 token → 401，cross-origin 無 token → 403）"""
+    # 無 Origin（browser same-origin）→ origin_guard 放過，_auth 檢唔到 JWT → 401
     r = client.get("/api/events")
-    assert r.status_code == 403
+    assert r.status_code == 401
 
-    # 有 Origin 但無 token → 401
+    # 有 Origin（夾）但無 token → origin_guard 放過，_auth 檢唔到 JWT → 401
     r = client.get("/api/events", headers={"Origin": "http://127.0.0.1:18317"})
     assert r.status_code == 401
+
+    # cross-origin（唔夾）無 token → origin_guard 403
+    r = client.get("/api/events", headers={"Origin": "http://evil.com"})
+    assert r.status_code == 403
