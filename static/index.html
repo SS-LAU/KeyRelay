@@ -48,16 +48,16 @@
   --shadow:0 14px 40px rgba(1,4,9,.7);
 }
 
-/* Daylight — 光線充足環境 */
+/* Daylight — 暖紙調，低眩光（issue b：避免純白＋高對比藍刺眼） */
 [data-theme="daylight"]{
-  --bg:#eef2f7; --bg-2:#e4eaf1; --panel:#ffffff; --panel-2:#f4f7fb; --modal-bg:#e7edf4;
-  --line:#d4dde8; --line-2:#c2cede;
-  --txt:#10202f; --txt-2:#4a5b6b; --txt-3:#7a8b9b;
-  --signal:#0969da; --signal-2:#0a58ca; --signal-dim:rgba(9,105,218,.08);
-  --cipher:#8250df; --key:#9a6700;
-  --danger:#cf222e; --danger-dim:rgba(207,34,46,.08);
-  --warn:#9a6700; --warn-dim:rgba(154,103,0,.08);
-  --shadow:0 10px 30px rgba(16,32,47,.10);
+  --bg:#e9e4dc; --bg-2:#ded7cc; --panel:#f6f2ec; --panel-2:#efe9e0; --modal-bg:#ece5da;
+  --line:#d8cfc2; --line-2:#c4b9a8;
+  --txt:#2e2a24; --txt-2:#6b6256; --txt-3:#968c7c;
+  --signal:#0f8a82; --signal-2:#0c7a73; --signal-dim:rgba(15,138,130,.10);
+  --cipher:#9b5bbf; --key:#b07a18;
+  --danger:#c0392b; --danger-dim:rgba(192,57,43,.10);
+  --warn:#b07a18; --warn-dim:rgba(176,122,24,.10);
+  --shadow:0 10px 30px rgba(60,50,35,.12);
 }
 
 /* Cobalt Vault — KeyRelay 原始 teal 身份（與 :root 同值，顯式寫出方便切換） */
@@ -103,14 +103,11 @@ body{
 .side.collapsed .nav a{justify-content:center;padding:10px}
 .side.collapsed .user-identity{justify-content:center;padding:10px 0}
 .side.collapsed #app-version{display:none}
-.side-toggle{background:none;border:1px solid var(--line);color:var(--txt-2);
-  cursor:pointer;font-size:18px;padding:4px 8px;border-radius:var(--r);transition:var(--t);
-  display:flex;align-items:center;gap:6px;line-height:1;flex:none}
-.side-toggle:hover{border-color:var(--signal);color:var(--signal)}
-.lang-toggle{background:none;border:1px solid var(--line);color:var(--txt-2);
-  cursor:pointer;font-size:11px;padding:3px 8px;border-radius:var(--r);transition:var(--t);
-  display:flex;align-items:center;line-height:1;flex:none;font-weight:600;letter-spacing:.5px}
-.lang-toggle:hover{border-color:var(--signal);color:var(--signal)}
+.tbtn{display:inline-flex;align-items:center;gap:6px;background:none;border:1px solid var(--line);
+  color:var(--txt-2);cursor:pointer;font-size:12.5px;line-height:1;flex:none;
+  padding:7px 11px;border-radius:var(--r);transition:var(--t);font-weight:600;white-space:nowrap}
+.tbtn:hover{border-color:var(--signal);color:var(--signal)}
+.tbtn svg{width:15px;height:15px;flex:none}
 .app.sidebar-collapsed .side{width:56px}
 .brand{display:flex;align-items:center;gap:10px;padding:4px 6px 16px;border-bottom:1px solid var(--line)}
 .brand .logo{width:34px;height:34px;background:linear-gradient(145deg,var(--signal),var(--signal-2));
@@ -125,10 +122,11 @@ body{
 .nav a:hover{background:var(--panel-2);color:var(--txt)}
 .nav a.active{background:var(--signal-dim);color:var(--signal);border-color:var(--signal-dim)}
 .nav a svg{width:16px;height:16px;flex:none}
-.user-identity{display:flex;align-items:center;gap:8px;padding:10px;margin-top:auto;
+.user-identity{display:flex;align-items:center;gap:9px;padding:11px 12px;margin-top:auto;
   border-top:1px solid var(--line);font-size:11.5px}
-.user-avatar{width:26px;height:26px;background:linear-gradient(145deg,var(--signal),var(--cipher));
-  display:grid;place-items:center;color:#fff;font-weight:700;font-size:11px;border-radius:99px}
+.user-avatar{width:30px;height:30px;background:linear-gradient(145deg,var(--signal),var(--cipher));
+  display:grid;place-items:center;color:#fff;font-weight:700;font-size:12px;border-radius:8px;flex:none;
+  box-shadow:0 2px 8px rgba(53,230,200,.18)}
 .user-info{display:flex;flex-direction:column;gap:1px}
 .user-info .un{font-weight:600;color:var(--txt)}
 .user-info .rl-badge{font:10px var(--font-mono);color:var(--key)}
@@ -146,7 +144,7 @@ body{
   border:1px solid var(--line);color:var(--txt-2);padding:7px 12px;font-size:12.5px;
   cursor:pointer;border-radius:var(--r);transition:var(--t)}
 .refresh-btn:hover{color:var(--txt);border-color:var(--signal)}
-.refresh-btn:focus-visible,.lock-btn:focus-visible,.nav a:focus-visible,
+.tbtn.lock{font-weight:600}
 .triage-item:focus-visible,.mini:focus-visible{outline:2px solid var(--signal);outline-offset:2px}
 .refresh-btn svg{width:13px;height:13px}
 .refresh-btn.spin svg{animation:spin .7s linear infinite}
@@ -310,12 +308,52 @@ tr.flash td{animation:flash 1.6s ease}
   cursor:pointer;font-size:16px;opacity:.5;padding:4px 6px;line-height:1;transition:opacity .16s}
 .pwd-eye:hover{opacity:1}
 
+/* ===== Phase 2F: 餘額面板 toggle 掣 ===== */
+.kr-switch{display:inline-flex;align-items:center;gap:8px;cursor:pointer;user-select:none;font-size:12px;color:var(--txt-2);white-space:nowrap}
+.kr-switch input{position:absolute;opacity:0;width:0;height:0}
+.kr-switch .track{position:relative;width:38px;height:20px;border-radius:99px;background:var(--line);
+  transition:background .18s ease;flex-shrink:0}
+.kr-switch .thumb{position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;
+  background:#fff;transition:transform .18s ease;box-shadow:0 1px 3px rgba(0,0,0,.35)}
+.kr-switch input:checked + .track{background:var(--signal)}
+.kr-switch input:checked + .track .thumb{transform:translateX(18px)}
+.kr-switch.on .track{background:var(--signal)}
+
+/* 帳戶卡片：總覽 header */
+.acc-card{border:1px solid var(--border);border-radius:12px;overflow:hidden;min-width:0;background:var(--bg-1)}
+.acc-head{display:flex;align-items:center;gap:10px;padding:13px 14px;cursor:pointer;border-bottom:2px solid var(--border);transition:background .14s}
+.acc-head:hover{background:var(--bg-2)}
+.acc-ava{width:30px;height:30px;border-radius:8px;background:linear-gradient(145deg,var(--signal),var(--cipher));
+  display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:13px;flex-shrink:0}
+.acc-meta{min-width:0;flex:1}
+.acc-name{font-size:13.5px;font-weight:600;color:var(--txt-1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.acc-sub{font-size:11px;color:var(--txt-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.acc-summary{display:flex;align-items:center;gap:10px;flex-shrink:0}
+.acc-pct{font-size:15px;font-weight:700;font-variant-numeric:tabular-nums}
+.acc-bar{width:54px;height:6px;border-radius:99px;background:var(--line);overflow:hidden}
+.acc-bar > i{display:block;height:100%;border-radius:99px;background:var(--signal)}
+.acc-chev{font-size:11px;color:var(--txt-3);transition:transform .16s}
+.acc-card.collapsed .acc-chev{transform:rotate(-90deg)}
+.acc-card.collapsed .acc-body{display:none}
+.acc-body{padding:6px 14px 12px}
+.acc-low{display:inline-block;margin-left:6px;font-size:10px;font-weight:700;color:#fff;background:var(--err);padding:1px 6px;border-radius:4px;vertical-align:middle}
+.acc-models{margin-top:4px}
+.acc-model{display:flex;align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border);gap:8px}
+.acc-model:last-child{border-bottom:none}
+.acc-model .m-left{display:flex;align-items:center;gap:6px;min-width:0;flex:1}
+.acc-model .m-name{font-size:12px;color:var(--txt-1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.acc-model .m-right{display:flex;align-items:center;gap:10px;flex-shrink:0}
+.connect-btn{background:var(--signal);color:#fff;border:none;border-radius:8px;padding:7px 14px;font-size:12.5px;font-weight:600;cursor:pointer}
+.connect-btn:hover{filter:brightness(1.08)}
+
 /* vault row action buttons */
 .vault-actions{display:flex;gap:4px;align-items:center}
 .vault-actions .va-btn{background:none;border:1px solid var(--line);color:var(--txt-3);
   cursor:pointer;border-radius:var(--r);padding:3px 8px;font-size:11.5px;transition:.16s}
 .vault-actions .va-btn.edit:hover{color:var(--signal);border-color:var(--signal)}
 .vault-actions .va-btn.del:hover{color:var(--danger);border-color:var(--danger)}
+.vault-actions .va-btn.copy:hover{color:var(--cipher);border-color:var(--cipher)}
+.vault-actions .va-btn.disc:hover{color:var(--key);border-color:var(--key)}
 
 /* ---------- 用戶管理表單 / 角色徽章 (Phase 2D) ---------- */
 .user-form{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);padding:15px 17px;display:grid;grid-template-columns:1.4fr 1.4fr 1fr auto;gap:12px;align-items:end}
@@ -338,6 +376,23 @@ tr.flash td{animation:flash 1.6s ease}
 .settings-form input:focus{border-color:var(--signal)}
 .settings-form .add-btn{background:var(--signal-dim);border:1px solid var(--signal);color:var(--signal);border-radius:var(--r);padding:9px 16px;font:12px var(--font-mono);cursor:pointer;white-space:nowrap}
 .settings-form .add-btn:hover{background:var(--signal);color:#03211c}
+
+/* 設定頁：外觀主題卡片（3 款獨立 logo，issue b） */
+.theme-section{margin-top:18px;padding:16px 17px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg)}
+.theme-section h3{font-size:13px;font-weight:650;margin:0 0 2px}
+.theme-section > .hint{display:block;margin-bottom:12px}
+.theme-cards{display:flex;gap:12px;flex-wrap:wrap}
+.theme-card{display:flex;flex-direction:column;align-items:center;gap:9px;cursor:pointer;
+  background:var(--bg-2);border:1.5px solid var(--line);border-radius:12px;padding:14px 18px;
+  color:var(--txt-2);transition:var(--t);min-width:104px}
+.theme-card:hover{border-color:var(--signal);color:var(--txt)}
+.theme-card.active{border-color:var(--signal);background:var(--signal-dim);color:var(--signal)}
+.tc-logo{width:36px;height:36px;border-radius:10px;display:grid;place-items:center}
+.tc-logo svg{width:20px;height:20px}
+.tc-logo.gh{background:linear-gradient(145deg,#0d1117,#30363d);color:#e6edf3}
+.tc-logo.dl{background:linear-gradient(145deg,#ffd66b,#ff9d3c);color:#5a3b00}
+.tc-logo.cb{background:linear-gradient(145deg,var(--signal),var(--cipher));color:#03211c}
+.tc-name{font-size:11.5px;font-weight:600;white-space:nowrap}
 @media(max-width:880px){.agent-form{grid-template-columns:1fr 1fr}}
 
 /* ---------- responsive ---------- */
@@ -447,17 +502,14 @@ tr.flash td{animation:flash 1.6s ease}
     <!-- ===== main ===== -->
     <section class="main">
       <div class="topbar">
-        <button class="side-toggle" id="side-toggle" title="收起／展開側欄">☰</button>
-        <button class="lang-toggle" id="lang-toggle" title="Switch Language / 切換語言">EN</button>
+        <button class="tbtn" id="side-toggle" title="收起／展開側欄 · Collapse / Expand sidebar">☰</button>
+        <button class="tbtn" id="lang-toggle" title="Switch Language / 切換語言">EN</button>
         <div><div class="ttl" id="view-title">儀表板</div><div class="crumb" id="view-crumb">營運概覽 · 本地優先</div></div>
         <div class="spacer"></div>
-        <button class="refresh-btn" id="theme-btn" title="切換主題（GitHub Dark / Daylight / Cobalt）">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M1 12h2M21 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4"/></svg>
-          <span id="theme-name">GitHub</span></button>
-        <button class="refresh-btn" id="refresh-btn" title="重新整理">
+        <button class="tbtn" id="refresh-btn" title="重新整理 · Refresh">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.6-6.4M21 3v6h-6"/></svg>
-          重新整理</button>
-        <div class="lock-btn" id="lock-btn">鎖定</div>
+          <span data-i18n="refresh">重新整理</span></button>
+        <div class="tbtn lock" id="lock-btn" title="鎖定 · Lock" data-i18n="lock">鎖定</div>
       </div>
 
       <!-- ============ DASHBOARD VIEW ============ -->
@@ -566,7 +618,17 @@ tr.flash td{animation:flash 1.6s ease}
         <div class="peek-hint">由「需要處理」跳轉而來 — 高亮行為對應項目：<b id="peek-target">—</b></div>
         <div class="tablewrap">
           <table>
-            <thead><tr><th>名稱</th><th>Provider</th><th>分類 / 標籤</th><th>優先級</th><th>權重</th><th>到期</th><th>擁有者</th><th>已存</th><th>偵測</th></tr></thead>
+            <thead><tr>
+              <th data-i18n="thName">名稱</th>
+              <th data-i18n="thProv">Provider</th>
+              <th data-i18n="thCatTag">分類 / 標籤</th>
+              <th data-i18n="thPriority" title="路由優先級：數值越低越優先（failover / 優先級 HA 策略使用）">優先級</th>
+              <th data-i18n="thWeight" title="加權路由：數值越大，分到嘅流量越多（Weighted 策略使用）">權重</th>
+              <th data-i18n="thExpiry">到期</th>
+              <th data-i18n="thOwner">擁有者</th>
+              <th data-i18n="thStored">已存</th>
+              <th data-i18n="thDetect">偵測</th>
+            </tr></thead>
             <tbody id="vault-body"></tbody>
           </table>
         </div>
@@ -635,7 +697,7 @@ tr.flash td{animation:flash 1.6s ease}
           <span class="hint" data-i18n="balHint">每 key 每模型 rate limit 餘額 · 自動從 upstream headers 抽取</span>
         </div>
         <!-- 篩選 bar -->
-        <div class="fld" style="display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap">
+        <div class="fld" style="display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap">
           <label style="font-size:12px;color:var(--txt-2);white-space:nowrap" data-i18n="balFilterTier">等級</label>
           <select id="bal-tier" style="padding:4px 8px;border:1px solid var(--border);border-radius:6px;background:var(--bg-1);color:var(--txt-1);font-size:12px">
             <option value="" data-i18n="balAll">全部</option>
@@ -643,11 +705,17 @@ tr.flash td{animation:flash 1.6s ease}
             <option value="ULTRA">ULTRA</option>
             <option value="FREE">FREE</option>
           </select>
-          <button class="add-btn" id="bal-refresh" type="button" style="margin-left:auto" data-i18n="balRefreshBtn">⟳ 重新整理</button>
+          <label class="kr-switch on" id="bal-showall-switch" style="margin-left:4px">
+            <input type="checkbox" id="bal-showall" checked />
+            <span class="track"><span class="thumb"></span></span>
+            <span data-i18n="balShowAll">顯示所有配額</span>
+          </label>
+          <button class="connect-btn" id="bal-connect" type="button" style="margin-left:auto">＋ <span data-i18n="balConnect">連接帳號</span></button>
+          <button class="add-btn" id="bal-refresh" type="button" data-i18n="balRefreshBtn">⟳ 重新整理</button>
           <span id="bal-last-update" class="hint" style="font-size:11px"></span>
         </div>
         <!-- 帳戶卡片網格 -->
-        <div id="balances-grid" class="grid" style="grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px"></div>
+        <div id="balances-grid" class="grid" style="grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px"></div>
         <!-- 分頁 -->
         <div id="bal-pagination" style="display:flex;justify-content:space-between;align-items:center;margin-top:16px;padding-top:12px;border-top:1px solid var(--border)">
           <span id="bal-page-info" style="font-size:12px;color:var(--txt-3)"></span>
@@ -686,6 +754,32 @@ tr.flash td{animation:flash 1.6s ease}
           <button class="add-btn" type="submit" data-i18n="setBtnSave">儲存</button>
         </form>
         <div id="settings-status" style="margin-top:12px;font:11px var(--font-mono);color:var(--txt-3)"></div>
+
+        <!-- 外觀主題：由頂欄移入設定頁（issue b） -->
+        <div class="theme-section">
+          <h3 data-i18n="themeLabel">外觀主題</h3>
+          <span class="hint" data-i18n="themeHint">選擇介面主題（即時預覽，自動儲存）</span>
+          <div class="theme-cards" id="theme-cards">
+            <button class="theme-card" data-theme="github" type="button" title="GitHub Dark">
+              <span class="tc-logo gh">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8Z"/></svg>
+              </span>
+              <span class="tc-name" data-i18n="themeGitHub">GitHub Dark</span>
+            </button>
+            <button class="theme-card" data-theme="daylight" type="button" title="Daylight">
+              <span class="tc-logo dl">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+              </span>
+              <span class="tc-name" data-i18n="themeDaylight">Daylight</span>
+            </button>
+            <button class="theme-card" data-theme="cobalt" type="button" title="Cobalt">
+              <span class="tc-logo cb">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2 22 12 12 22 2 12Z"/><path d="M12 7v10M7 12h10"/></svg>
+              </span>
+              <span class="tc-name" data-i18n="themeCobalt">Cobalt</span>
+            </button>
+          </div>
+        </div>
       </div>
 
       <!-- ============ USERS VIEW (Phase 2D) ============ -->
@@ -748,6 +842,7 @@ const I18N = {
     navDash:'儀表板', navVault:'憑證庫', navAgents:'代理管理',
     navSearch:'搜尋', navUsers:'用戶管理', navSvcTok:'服務憑證',
     navSettings:'設定', navTrends:'趨勢 / 匯出',
+    navBalances:'餘額', hBalances:'帳戶餘額', balHint:'每 key 每模型 rate limit 餘額 · 自動從 upstream headers 抽取', balFilterTier:'等級', balRefreshBtn:'重新整理', balAll:'全部', balEmpty:'暫無餘額數據。透過代理轉發請求後，系統會自動從 upstream response headers 抽取 rate limit 資訊。', balShowAll:'顯示所有配額', balConnect:'連接帳號',
     dashTitle:'儀表板', dashCrumb:'營運概覽 · 本地優先',
     vaultTitle:'憑證庫', vaultCrumb:'API Key 管理 · 掃描與監控',
     agentsTitle:'代理管理', agentsCrumb:'AI Agent 註冊與連接',
@@ -813,13 +908,29 @@ const I18N = {
     credPhKeep:'（留空＝保留原有金鑰）', credPhNew:'API Key / Token',
     eyeTitle:'顯示／隱藏',
     agentScanHint:'Phase 2 · 自動掃描連接狀態',
-    btnExportEvents:'⬇ 匯出 events CSV', btnExportMetrics:'⬇ 匯出 metrics CSV'
+    btnExportEvents:'⬇ 匯出 events CSV', btnExportMetrics:'⬇ 匯出 metrics CSV',
+    lock:'鎖定',
+    thPriority:'優先級', thWeight:'權重', thOwner:'擁有者', thStored:'已存', thDetect:'偵測',
+    prioHint:'路由優先級：數值越低越優先（failover / 優先級 HA 策略使用；同 provider 下先選 priority 較細嘅 key）',
+    weightHint:'加權路由：數值越大，分到嘅流量越多（Weighted 策略使用）',
+    copyCred:'拷貝配置', copyCredTitle:'以相同配置新增一條 key（名稱會自動加副本）',
+    themeLabel:'外觀主題', themeHint:'選擇介面主題（即時預覽，自動儲存）',
+    themeGitHub:'GitHub Dark', themeDaylight:'Daylight', themeCobalt:'Cobalt',
+    crumbDash:'營運概覽 · 本地優先',
+    crumbVault:'Phase 2 · 路由權重編輯（priority / weight 即時改）',
+    crumbAgents:'Phase 1 · 手動新增 + 狀態監控',
+    crumbSearch:'跨憑證 / 代理 / 事件',
+    crumbUsers:'Phase 2D · 多 user 管理（admin 專用）',
+    crumbSvc:'Phase 2E · M2M 長期憑證（admin 專用）',
+    crumbSettings:'Phase 3 · 本地設定',
+    crumbTrends:'Phase 3 · 趨勢 / 匯出'
   },
   en: {
     brand:'KeyRelay', brandSub:'Gateway · Local First',
     navDash:'Dashboard', navVault:'Credentials', navAgents:'Agents',
     navSearch:'Search', navUsers:'Users', navSvcTok:'Service Tokens',
     navSettings:'Settings', navTrends:'Trends / Export',
+    navBalances:'Balances', hBalances:'Account Balances', balHint:'Per-key per-model rate limit balance · auto-extracted from upstream headers', balFilterTier:'Tier', balRefreshBtn:'Refresh', balAll:'All', balEmpty:'No balance data yet. After requests pass through the proxy, rate limit info is auto-extracted from upstream response headers.', balShowAll:'Show all quotas', balConnect:'Connect account',
     dashTitle:'Dashboard', dashCrumb:'Operations Overview · Local First',
     vaultTitle:'Credential Vault', vaultCrumb:'API Key Management · Scan & Monitor',
     agentsTitle:'Agent Management', agentsCrumb:'AI Agent Registry & Connect',
@@ -888,7 +999,22 @@ const I18N = {
     credPhKeep:'(blank = keep existing key)', credPhNew:'API Key / Token',
     eyeTitle:'Show/Hide',
     agentScanHint:'Phase 2 · Auto-scan connection status',
-    btnExportEvents:'⬇ Export events CSV', btnExportMetrics:'⬇ Export metrics CSV'
+    btnExportEvents:'⬇ Export events CSV', btnExportMetrics:'⬇ Export metrics CSV',
+    lock:'Lock',
+    thPriority:'Priority', thWeight:'Weight', thOwner:'Owner', thStored:'Saved', thDetect:'Detect',
+    prioHint:'Routing priority: lower number = higher priority (used by failover / priority-HA; within the same provider, the key with the smaller priority is chosen first)',
+    weightHint:'Weighted routing: higher number = larger traffic share (used by the Weighted strategy)',
+    copyCred:'Clone', copyCredTitle:'Add a new key with the same config (name gets a copy suffix)',
+    themeLabel:'Appearance',     themeHint:'Choose the UI theme (live preview, auto-saved)',
+    themeGitHub:'GitHub Dark', themeDaylight:'Daylight', themeCobalt:'Cobalt',
+    crumbDash:'Operations Overview · Local First',
+    crumbVault:'Phase 2 · Route weight editing (priority / weight live)',
+    crumbAgents:'Phase 1 · Manual add + status monitor',
+    crumbSearch:'Across credentials / agents / events',
+    crumbUsers:'Phase 2D · Multi-user management (admin only)',
+    crumbSvc:'Phase 2E · M2M long-lived tokens (admin only)',
+    crumbSettings:'Phase 3 · Local settings',
+    crumbTrends:'Phase 3 · Trends / Export'
   }
 };
 const LANG_KEY = 'kr_lang';
@@ -1311,16 +1437,17 @@ function renderVaultPeek(h){
         <td><div class="name"><span class="ava">${k.name[0]}</span>${k.name}</div></td>
         <td class="num-cell">${k.provider}</td>
         <td><div class="tags"><span class="tag">${k.category}</span>${k.tags.map(t=>`<span class="tag">${t}</span>`).join('')}</div></td>
-        <td class="num-cell"><input class="rw" type="number" min="0" data-id="${k.id}" data-field="priority" value="${k.priority??0}"></td>
-        <td class="num-cell"><input class="rw" type="number" min="1" data-id="${k.id}" data-field="weight" value="${k.weight??1}"></td>
+        <td class="num-cell"><input class="rw" type="number" min="0" data-id="${k.id}" data-field="priority" value="${k.priority??0}" title="路由優先級：數值越低越優先（failover / 優先級 HA）· Routing priority: lower number = higher"></td>
+        <td class="num-cell"><input class="rw" type="number" min="1" data-id="${k.id}" data-field="weight" value="${k.weight??1}" title="加權路由：數值越大分到嘅流量越多（Weighted）· Weight: higher number = more traffic share"></td>
         <td class="num-cell ${_normHealth(k.health)==='DISABLED'?'bad':''}">${k.expiry}</td>
         <td class="num-cell">${k.owner}</td>
         <td><span class="saved" data-saved="${k.id}"></span></td>
         <td>
           <div class="vault-actions">
-            <button class="va-btn edit" type="button" onclick="editVaultCred(${k.id})" title="編輯">✏</button>
-            <button class="va-btn del" type="button" onclick="deleteVaultCred(${k.id},'${escHtml(k.name)}')" title="刪除">🗑</button>
-            <button class="mini-btn" type="button" onclick="discoverVaultCred(${k.id})" title="重新偵測 endpoint">↻</button>
+            <button class="va-btn copy" type="button" onclick="cloneVaultCred(${k.id})" title="拷貝配置 · Clone config">⧉</button>
+            <button class="va-btn edit" type="button" onclick="editVaultCred(${k.id})" title="編輯 · Edit">✏</button>
+            <button class="va-btn del" type="button" onclick="deleteVaultCred(${k.id},'${escHtml(k.name)}')" title="刪除 · Delete">🗑</button>
+            <button class="va-btn disc" type="button" onclick="discoverVaultCred(${k.id})" title="重新偵測 endpoint · Rediscover">↻</button>
           </div>
         </td>`;
       body.appendChild(tr);
@@ -1341,6 +1468,24 @@ async function editVaultCred(id){
     $('#c-expiry').value = k.expiry || '';
     $('#c-endpoint').value = k.endpoint_base_url || '';
     $('#c-secret').placeholder = '（留空＝保留原有 secret，填寫即覆蓋）';
+  }catch(e){ alert('載入失敗：'+String(e)); }
+}
+
+/* 拷貝配置：以相同設定新增一條 key（issue g：方便相同配置） */
+async function cloneVaultCred(id){
+  try{
+    const keys = (await api('GET','/api/vault')).items || [];
+    const k = keys.find(x => x.id === id);
+    if(!k){ alert('找不到此憑證'); return; }
+    openCredModal(null);
+    $('#c-name').value     = (k.name||'') + ' 副本';
+    $('#c-cat').value      = k.category || '';
+    $('#c-tags').value     = (k.tags||[]).join(', ');
+    $('#c-secret').value   = '';
+    $('#c-expiry').value   = k.expiry || '';
+    $('#c-endpoint').value = k.endpoint_base_url || '';
+    $('#c-secret').placeholder = '（必填：貼上新的 API Key / Token）';
+    $('#c-secret').focus();
   }catch(e){ alert('載入失敗：'+String(e)); }
 }
 
@@ -1506,23 +1651,21 @@ function clearCredDraft(){ try{ localStorage.removeItem(CRED_DRAFT_KEY); }catch(
   if(el) el.addEventListener('input', saveCredDraft);
 });
 
-/* 主題切換：循環 GitHub Dark → Daylight → Cobalt，寫落 localStorage 持久化 */
+/* 主題切換：設定頁卡片選擇 GitHub Dark / Daylight / Cobalt，寫落 localStorage 持久化 */
 (function(){
-  const THEMES=[['github','GitHub'],['daylight','Daylight'],['cobalt','Cobalt']];
-  const btn=$('#theme-btn'), label=$('#theme-name');
-  if(!btn||!label) return;
-  function apply(t,save){
-    document.documentElement.setAttribute('data-theme',t);
-    const hit=THEMES.find(x=>x[0]===t);
-    label.textContent=hit?hit[1]:t;
-    if(save){ try{ localStorage.setItem('kr_theme',t); }catch(e){} }
-  }
-  apply(document.documentElement.getAttribute('data-theme')||'github', false);
-  btn.addEventListener('click',()=>{
+  const cards=document.querySelectorAll('#theme-cards .theme-card');
+  if(!cards.length) return;
+  function mark(){
     const cur=document.documentElement.getAttribute('data-theme')||'github';
-    const i=THEMES.findIndex(x=>x[0]===cur);
-    apply(THEMES[(i+1)%THEMES.length][0], true);
-  });
+    cards.forEach(c=>c.classList.toggle('active', c.dataset.theme===cur));
+  }
+  mark();
+  cards.forEach(c=>c.addEventListener('click',()=>{
+    const t=c.dataset.theme;
+    document.documentElement.setAttribute('data-theme',t);
+    try{ localStorage.setItem('kr_theme',t); }catch(e){}
+    mark();
+  }));
 })();
 
 async function saveVaultRouting(id, field, value){
@@ -1600,7 +1743,7 @@ function renderCheckin(h){
 }
 
 /* ---------- 渲染：帳戶餘額（Phase 2F） ---------- */
-let _balState = { data: [], page: 1, perPage: 10, tier: '', total: 0 };
+let _balState = { data: [], page: 1, perPage: 10, tier: '', total: 0, showAll: true };
 
 function _balCountdown(resetAt) {
   if (!resetAt) return '';
@@ -1661,45 +1804,62 @@ async function loadBalances() {
     empty.style.display = 'none';
     $('#bal-pagination').style.display = '';
 
-    // 按 key_id 分組成帳戶卡片
+    // 按 key_id 分組成帳戶
     const byKey = {};
-    (_balState.data).forEach(row => {
+    _balState.data.forEach(row => {
       if (!byKey[row.key_id]) byKey[row.key_id] = { name: row.cred_name, hint: row.key_hint, category: row.category, models: [] };
       byKey[row.key_id].models.push(row);
     });
 
-    grid.innerHTML = '';
+    // showAll = false → 淨係留低「有 model 低於 80%」嘅帳戶（需要留意）
+    const filtered = {};
     Object.entries(byKey).forEach(([kid, card]) => {
-      const div = document.createElement('div');
-      div.className = 'panel';
-      div.style.cssText = 'padding:14px;border-radius:12px;overflow:hidden;min-width:0';
-      // 卡片 header：帳戶名 + checkbox
-      const modelsHtml = card.models.map(m => `
-        <div style="display:flex;align-items:center;justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--border);gap:8px">
-          <div style="display:flex;align-items:center;gap:6px;min-width:0;flex:1">
-            <span style="flex-shrink:0">${_modelIcon(m.model)}</span>
-            <span style="font-size:12px;color:var(--txt-1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${m.model}</span>
-            ${_balTierBadge(m.tier)}
-          </div>
-          <div style="display:flex;align-items:center;gap:10px;flex-shrink:0">
-            ${_balCountdown(m.reset_at)}
-            <span style="font-size:13px;font-weight:700;${_balPctColor(m.balance_pct)}">${m.balance_pct}%</span>
-          </div>
-        </div>
-      `).join('');
-
-      div.innerHTML = `
-        <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;padding-bottom:8px;border-bottom:2px solid var(--border)">
-          <input type="checkbox" style="accent-color:var(--primary)" />
-          <div style="min-width:0;flex:1">
-            <div style="font-size:13px;font-weight:600;color:var(--txt-1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${card.name}</div>
-            <div style="font-size:11px;color:var(--txt-3)">${card.hint || ''}${card.category ? ' · ' + card.category : ''}</div>
-          </div>
-          <span class="count" style="flex-shrink:0">${card.models.length} 模型</span>
-        </div>
-        <div>${modelsHtml}</div>`;
-      grid.appendChild(div);
+      const hasLow = card.models.some(m => m.balance_pct < 80);
+      if (_balState.showAll || hasLow) filtered[kid] = card;
     });
+
+    grid.innerHTML = '';
+    if (Object.keys(filtered).length === 0) {
+      grid.innerHTML = `<div class="panel" style="padding:22px;text-align:center;color:var(--txt-3)">所有帳戶配額均充足（≥80%）。開啟「顯示所有配額」查看全部帳號。</div>`;
+    } else {
+      Object.entries(filtered).forEach(([kid, card]) => {
+        const pcts = card.models.map(m => m.balance_pct);
+        const avg = Math.round(pcts.reduce((a, b) => a + b, 0) / pcts.length);
+        const min = Math.min(...pcts);
+        const lowCount = card.models.filter(m => m.balance_pct < 30).length;
+        const div = document.createElement('div');
+        div.className = 'acc-card' + (card.models.length > 3 ? ' collapsed' : '');
+        const modelsHtml = card.models.map(m => `
+          <div class="acc-model">
+            <div class="m-left">
+              <span>${_modelIcon(m.model)}</span>
+              <span class="m-name">${m.model}</span>
+              ${_balTierBadge(m.tier)}
+            </div>
+            <div class="m-right">
+              ${_balCountdown(m.reset_at)}
+              <span style="font-size:13px;font-weight:700;${_balPctColor(m.balance_pct)}">${m.balance_pct}%</span>
+            </div>
+          </div>
+        `).join('');
+        div.innerHTML = `
+          <div class="acc-head">
+            <div class="acc-ava">${(card.name || 'k')[0]}</div>
+            <div class="acc-meta">
+              <div class="acc-name">${card.name}</div>
+              <div class="acc-sub">${card.hint || ''}${card.category ? (' · ' + card.category) : ''} · ${card.models.length} 模型${lowCount ? `<span class="acc-low">${lowCount} 低</span>` : ''}</div>
+            </div>
+            <div class="acc-summary">
+              <span class="acc-pct" style="${_balPctColor(min)}">${min}%</span>
+              <div class="acc-bar"><i style="width:${avg}%;background:${avg >= 80 ? 'var(--ok)' : avg >= 30 ? 'var(--warn)' : 'var(--err)'}"></i></div>
+              <span class="acc-chev">▼</span>
+            </div>
+          </div>
+          <div class="acc-body"><div class="acc-models">${modelsHtml}</div></div>`;
+        div.querySelector('.acc-head').addEventListener('click', () => div.classList.toggle('collapsed'));
+        grid.appendChild(div);
+      });
+    }
 
     // 分頁狀態
     const totalPages = Math.max(1, Math.ceil(_balState.total / _balState.perPage));
@@ -1708,14 +1868,13 @@ async function loadBalances() {
     $('#bal-prev').disabled = _balState.page <= 1;
     $('#bal-next').disabled = _balState.page >= totalPages;
 
-    // 更新時間
     $('#bal-last-update').textContent = '更新於 ' + new Date().toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
   } catch (e) {
     grid.innerHTML = `<div class="empty" style="padding:20px"><div class="et">載入失敗</div><div class="es">${String(e)}</div></div>`;
   }
 }
 
-// 篩選 / 分頁 / 刷新 event binding（喺 DOMContentLoaded 裡 call）
+// 篩選 / 分頁 / 刷新 / toggle / 連接 event binding（喺 DOMContentLoaded 裡 call）
 function initBalances() {
   $('#bal-tier')?.addEventListener('change', e => {
     _balState.tier = e.target.value;
@@ -1725,6 +1884,19 @@ function initBalances() {
   $('#bal-refresh')?.addEventListener('click', () => loadBalances());
   $('#bal-prev')?.addEventListener('click', () => { if (_balState.page > 1) { _balState.page--; loadBalances(); } });
   $('#bal-next')?.addEventListener('click', () => { if (_balState.page * _balState.perPage < _balState.total) { _balState.page++; loadBalances(); } });
+  // 顯示所有配額 toggle
+  const sw = $('#bal-showall');
+  const swWrap = $('#bal-showall-switch');
+  sw?.addEventListener('change', e => {
+    _balState.showAll = e.target.checked;
+    swWrap?.classList.toggle('on', e.target.checked);
+    loadBalances();
+  });
+  // 連接帳號 → 跳 vault 新增 Key modal
+  $('#bal-connect')?.addEventListener('click', () => {
+    setView('vault');
+    setTimeout(() => document.getElementById('add-btn')?.click(), 60);
+  });
 }
 
 /* ---------- 代理管理（Phase 1） ---------- */
@@ -2188,7 +2360,7 @@ function setView(v){
   $('#view-settings').style.display = v==='settings'?'block':'none';
   $('#view-search').style.display = v==='search'?'block':'none';
   $$('#view-title').textContent = v==='vault'?t('vaultTitle'):v==='agents'?t('agentsTitle'):v==='search'?t('navSearch'):v==='users'?t('navUsers'):v==='service-tokens'?t('navSvcTok'):v==='settings'?t('navSettings'):v==='trends'?t('navTrends'):t('dashTitle');
-  $('#view-crumb').textContent = v==='vault'?'Phase 2 · 路由權重編輯（priority / weight 即時改）':v==='agents'?'Phase 1 · 手動新增 + 狀態監控':v==='search'?'跨憑證 / 代理 / 事件':v==='users'?'Phase 2D · 多 user 管理（admin 專用）':v==='service-tokens'?'Phase 2E · M2M 長期憑證（admin 專用）':v==='settings'?'Phase 3 · 本地設定':'營運概覽 · 本地優先';
+  $('#view-crumb').textContent = v==='vault'?t('crumbVault'):v==='agents'?t('crumbAgents'):v==='search'?t('crumbSearch'):v==='users'?t('crumbUsers'):v==='service-tokens'?t('crumbSvc'):v==='settings'?t('crumbSettings'):v==='trends'?t('crumbTrends'):t('crumbDash');
   if(v==='agents') loadAgents();
   if(v==='search') loadSearch();
   if(v==='users') loadUsers();
