@@ -4,8 +4,8 @@ import os
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_DIR = os.path.dirname(BASE_DIR)            # keyrelay/
 STATIC_DIR = os.path.join(PROJECT_DIR, "static")
-DATA_DIR = os.path.join(PROJECT_DIR, "data")
-DB_PATH = os.path.join(DATA_DIR, "vault.db")
+DATA_DIR = os.environ.get("KEYRELAY_DATA_DIR", os.path.join(PROJECT_DIR, "data"))
+DB_PATH = os.environ.get("KEYRELAY_DB_PATH", os.path.join(DATA_DIR, "vault.db"))
 
 # 只聽本機 loopback，永唔對外
 HOST = "127.0.0.1"

@@ -169,7 +169,8 @@ body{
 .gw-pill.enc{color:var(--signal);border-color:var(--signal-dim)}
 
 /* ---------- section heading ---------- */
-.shead{display:flex;align-items:center;gap:10px;margin:14px 0 8px;padding:0 4px}
+.shead{display:flex;align-items:center;gap:10px;margin:18px 0 10px;padding:0 4px}
+.shead:first-child{margin-top:4px}
 .shead h2{font-size:14px;font-weight:650;letter-spacing:.2px}
 .shead .count{font:11px var(--font-mono);color:var(--txt-3)}
 .shead .hint{margin-left:auto;font:11px var(--font-mono);color:var(--txt-3)}
@@ -198,7 +199,8 @@ body{
 
 /* ---------- metric grid ---------- */
 .grid{display:grid;grid-template-columns:repeat(12,1fr);gap:14px}
-.panel{background:var(--panel);border:1px solid var(--line);padding:13px 15px;border-radius:var(--r-lg);min-width:0}
+.grid > *{min-width:0;overflow:hidden} /* 防止 grid child 撑破容器 */
+.panel{background:var(--panel);border:1px solid var(--line);padding:13px 15px;border-radius:var(--r-lg);min-width:0;overflow:hidden}
 .panel.span3{grid-column:span 3} .panel.span4{grid-column:span 4}
 .panel.span5{grid-column:span 5} .panel.span6{grid-column:span 6}
 .panel.span7{grid-column:span 7} .panel.span8{grid-column:span 8} .panel.span12{grid-column:span 12}
@@ -386,8 +388,12 @@ tr.flash td{animation:flash 1.6s ease}
 .modal-actions .add-btn{margin-left:8px}
 .cred-test-result b{font-weight:600}
 /* dashboard 下半部表格收斂高度，避免首頁過長（來源 /api/health + /api/budget 等長列表） */
-#view-dashboard .tablewrap{max-height:320px;overflow:auto;scrollbar-width:thin}
+#view-dashboard .tablewrap{max-height:320px;overflow:auto;scrollbar-width:thin;margin-bottom:8px}
 #view-dashboard .tablewrap thead th{position:sticky;top:0;background:var(--panel);z-index:1}
+/* 各 section 之間增加視覺分隔 */
+#view-dashboard .shead + .tablewrap,
+#view-dashboard .shead + .grid{margin-top:2px}
+#view-dashboard .tablewrap + .shead{margin-top:20px}
 </style>
 </head>
 <body>
@@ -694,7 +700,7 @@ tr.flash td{animation:flash 1.6s ease}
 const USE_DEMO = false;
 /* Hide demo banner in live mode */
 if(!USE_DEMO){ const b=document.querySelector('.demo-banner'); if(b) b.style.display='none'; }
-const APP_VERSION = '2.0.0';  /* UI 版本控制：每次重大 UI 更新遞增，顯示於 footer */
+const APP_VERSION = '2.1.0';  /* UI 版本控制：2.1.0 — 修復 grid 對齊 / Check-in 渲染 / 底部排版 */
 
 /* ========== i18n：多語言支援（zh / en）========== */
 const I18N = {
@@ -1530,6 +1536,30 @@ function renderBudget(b){
   });
 }
 
+/* ---------- 渲染：Check-in 狀態 ---------- */
+function renderCheckin(h){
+  const keys = (h && h.keys) ? h.keys : [];
+  $('#checkin-count').textContent = keys.length + ' keys';
+  const body = $('#checkin-body'); body.innerHTML = '';
+  if(keys.length === 0){
+    body.innerHTML = `<tr><td colspan="5" class="empty-cell">尚未有任何 key 報告 Check-in（Agent 連接後自動上報）</td></tr>`;
+    return;
+  }
+  keys.forEach(k => {
+    const lastCi = k.last_checkin || k.last_ci || null;
+    const missCnt = k.miss_count || k.misses || 0;
+    const tr = document.createElement('tr');
+    const ts = lastCi ? new Date(lastCi * 1000).toLocaleString('zh-TW', {month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit'}) : '—';
+    tr.innerHTML = `
+      <td><div class="name"><span class="ava">${(k.name||'k')[0]}</span>${k.name||'—'}</div></td>
+      <td class="num-cell">${k.provider||'—'}</td>
+      <td class="num-cell" style="font:11.5px var(--font-mono)">${ts}</td>
+      <td class="num-cell ${missCnt > 0 ? 'warn' : ''}">${missCnt}</td>
+      <td><span class="hstat">${healthGlyph(k.health)}${hLabel(k.health)}</span></td>`;
+    body.appendChild(tr);
+  });
+}
+
 /* ---------- 代理管理（Phase 1） ---------- */
 const AGENT_LABEL = {codex:"Codex",claude_code:"Claude Code",opencode:"OpenCode",custom:"Custom"};
 function agentBadge(status){
@@ -2029,6 +2059,7 @@ async function load(){
       renderEvents();
       renderVaultPeek(h);
       renderBudget(b);
+      renderCheckin(h);
       loadAgents();
     }catch(e){
       $('#events').innerHTML=`<div class="empty"><div class="et">無法載入</div><div class="es">${String(e)}</div></div>`;
@@ -2060,8 +2091,9 @@ async function load(){
     renderHealth(h,m);
     renderEvents();
     renderVaultPeek(h);
-    renderBudget(b);
-    loadAgents();
+      renderBudget(b);
+      renderCheckin(h);
+      loadAgents();
   }catch(e){
     /* 401 -> session expired */
     if(String(e).includes('401') || String(e).includes('未登入') || String(e).includes('JWT 無效')){
