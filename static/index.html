@@ -24,6 +24,9 @@
   --signal:#35e6c8; --signal-2:#1fb8a3; --signal-dim:rgba(53,230,200,.10);
   --cipher:#e83d9a; --key:#f0a828; --danger:#ff3b5c; --danger-dim:rgba(255,59,92,.10);
   --warn:#f0a828; --warn-dim:rgba(240,168,40,.10);
+  --ok:#3fb950; --ok-dim:rgba(63,185,80,.12);
+  --unknown:#8b949e; --unknown-dim:rgba(139,148,158,.12);
+  --nodata:#6e7681;
   --font-sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang TC","Noto Sans TC",Roboto,Helvetica,Arial,sans-serif;
   --font-mono:ui-monospace,"SF Mono","JetBrains Mono",Menlo,Consolas,monospace;
   --r:6px; --r-lg:10px; --shadow:0 14px 40px rgba(0,0,0,.55);
@@ -45,6 +48,8 @@
   --cipher:#bc8cff; --key:#e3b341;
   --danger:#f85149; --danger-dim:rgba(248,81,73,.10);
   --warn:#d29922; --warn-dim:rgba(210,153,34,.10);
+  --ok:#3fb950; --ok-dim:rgba(63,185,80,.12);
+  --unknown:#8b949e; --unknown-dim:rgba(139,148,158,.12);
   --shadow:0 14px 40px rgba(1,4,9,.7);
 }
 
@@ -57,6 +62,8 @@
   --cipher:#9b5bbf; --key:#b07a18;
   --danger:#c0392b; --danger-dim:rgba(192,57,43,.10);
   --warn:#b07a18; --warn-dim:rgba(176,122,24,.10);
+  --ok:#2e8b57; --ok-dim:rgba(46,139,87,.12);
+  --unknown:#968c7c; --unknown-dim:rgba(150,140,124,.14);
   --shadow:0 10px 30px rgba(60,50,35,.12);
 }
 
@@ -69,6 +76,8 @@
   --cipher:#e83d9a; --key:#f0a828;
   --danger:#ff3b5c; --danger-dim:rgba(255,59,92,.10);
   --warn:#f0a828; --warn-dim:rgba(240,168,40,.10);
+  --ok:#3fb950; --ok-dim:rgba(63,185,80,.12);
+  --unknown:#7c93a1; --unknown-dim:rgba(124,147,161,.12);
   --shadow:0 14px 40px rgba(0,0,0,.55);
 }
 *{box-sizing:border-box;margin:0;padding:0}
@@ -169,7 +178,7 @@ body{
 /* ---------- section heading ---------- */
 .shead{display:flex;align-items:center;gap:10px;margin:18px 0 10px;padding:0 4px}
 .shead:first-child{margin-top:4px}
-.shead h2{font-size:14px;font-weight:650;letter-spacing:.2px}
+.shead h2{font-size:18px;font-weight:650;letter-spacing:.2px}
 .shead .count{font:11px var(--font-mono);color:var(--txt-3)}
 .shead .hint{margin-left:auto;font:11px var(--font-mono);color:var(--txt-3)}
 
@@ -195,6 +204,56 @@ body{
 .tri-go{font:12px var(--font-mono);color:var(--txt-2);display:inline-flex;align-items:center;gap:5px;flex:none}
 .triage-item:hover .tri-go{color:var(--signal)}
 
+/* ===== 狀態系統：正常綠 / 警告黃 / 錯誤紅 / 未知灰 / 無數據 ===== */
+.st-ok{color:var(--ok)} .st-warn{color:var(--warn)} .st-err{color:var(--danger)}
+.st-unknown{color:var(--unknown)} .st-nodata{color:var(--nodata)}
+.st-dot{width:9px;height:9px;border-radius:99px;display:inline-block;flex:none;vertical-align:middle}
+.st-dot.ok{background:var(--ok)} .st-dot.warn{background:var(--warn)}
+.st-dot.err{background:var(--danger)} .st-dot.unknown{background:var(--unknown)}
+.st-badge{font:10px var(--font-mono);letter-spacing:.4px;text-transform:uppercase;
+  padding:2px 8px;border-radius:99px;display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.st-badge.ok{color:var(--ok);background:var(--ok-dim)}
+.st-badge.warn{color:var(--warn);background:var(--warn-dim)}
+.st-badge.err{color:var(--danger);background:var(--danger-dim)}
+.st-badge.unknown{color:var(--unknown);background:var(--unknown-dim)}
+.st-badge.nodata{color:var(--nodata);background:transparent;border:1px solid var(--line)}
+
+/* ===== Dashboard hero（標題／版本／主操作分區）===== */
+.dash-hero{display:flex;align-items:flex-end;gap:14px;flex-wrap:wrap;margin:2px 0 4px}
+.dash-hero .dh-title{font-size:28px;font-weight:700;letter-spacing:.3px;line-height:1.1}
+.dash-hero .dh-sub{font:12px var(--font-mono);color:var(--txt-3);margin-top:5px}
+.dash-hero .dh-spacer{flex:1}
+.dash-hero .dh-ver{font:11px var(--font-mono);color:var(--txt-3)}
+.dash-hero .dh-add{background:var(--signal);color:#03211c;border:none;border-radius:var(--r);
+  padding:9px 15px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}
+.dash-hero .dh-add:hover{filter:brightness(1.08)}
+
+/* ===== KPI 卡（4 張）===== */
+.kpi-row{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:14px 0 4px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);padding:15px 16px;min-width:0}
+.kpi .k-top{display:flex;align-items:center;gap:7px;font:11px var(--font-mono);color:var(--txt-3);text-transform:uppercase;letter-spacing:.4px}
+.kpi .k-dot{width:8px;height:8px;border-radius:99px;background:var(--signal)}
+.kpi .k-val{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums;margin-top:10px;line-height:1;display:flex;align-items:baseline;gap:6px}
+.kpi .k-val .u{font-size:12px;color:var(--txt-3);font-weight:500}
+.kpi .k-sub{font:11.5px var(--font-mono);color:var(--txt-2);margin-top:7px}
+.kpi.ok .k-dot{background:var(--ok)} .kpi.ok .k-val{color:var(--ok)}
+.kpi.alert{border-color:var(--danger);background:var(--danger-dim)}
+.kpi.alert .k-dot{background:var(--danger)} .kpi.alert .k-val{color:var(--danger)}
+.kpi.info .k-dot{background:var(--unknown)}
+
+/* ===== Triage L1 警告卡（最強視覺焦點）===== */
+.triage.l1{background:var(--danger-dim);border-color:var(--danger)}
+.triage.l1 .tri-ico.high{background:var(--danger);color:#fff}
+.triage.l1 .triage-note{padding:11px 16px;font:11.5px var(--font-mono);color:var(--txt-2);
+  border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center}
+.triage.l1 .triage-note b{color:var(--danger)}
+.triage.l1 .l1-item{cursor:pointer}
+.tri-actions{display:flex;gap:6px;flex:none;align-items:center}
+.tri-btn{background:var(--panel);border:1px solid var(--line);color:var(--txt-2);
+  padding:5px 10px;font-size:11.5px;border-radius:var(--r);cursor:pointer;transition:var(--t);white-space:nowrap}
+.tri-btn:hover{border-color:var(--signal);color:var(--signal)}
+.tri-btn.chk:hover{border-color:var(--key);color:var(--key)}
+
 /* ---------- metric grid ---------- */
 .grid{display:grid;grid-template-columns:repeat(12,1fr);gap:14px}
 .grid > *{min-width:0;overflow:hidden} /* 防止 grid child 撑破容器 */
@@ -203,9 +262,9 @@ body{
 .panel.span5{grid-column:span 5} .panel.span6{grid-column:span 6}
 .panel.span7{grid-column:span 7} .panel.span8{grid-column:span 8} .panel.span12{grid-column:span 12}
 .pk{font:11px var(--font-mono);letter-spacing:.3px;color:var(--txt-3);margin-bottom:10px;text-transform:uppercase}
-.pv{font-size:30px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1}
+.pv{font-size:28px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1}
 .pv .u{font-size:14px;color:var(--txt-2);font-weight:500;margin-left:3px}
-.pv.signal{color:var(--signal)} .pv.key{color:var(--key)} .pv.danger{color:var(--danger)}
+.pv.signal{color:var(--signal)} .pv.key{color:var(--key)} .pv.danger{color:var(--danger)} .pv.nodata{color:var(--nodata)}
 .pmeta{margin-top:8px;font:11.5px var(--font-mono);color:var(--txt-3)}
 
 /* latency mini bars */
@@ -234,6 +293,8 @@ body{
 table{width:100%;border-collapse:collapse;font-size:13px}
 thead th{text-align:left;color:var(--txt-3);font-weight:550;font-size:11px;text-transform:uppercase;
   letter-spacing:.6px;padding:11px 14px;border-bottom:1px solid var(--line);background:var(--bg-2)}
+thead th.th-vert{writing-mode:vertical-rl;text-orientation:mixed;letter-spacing:.2px;
+  padding:10px 6px;min-width:28px;max-width:36px;font-size:10.5px;text-align:center;white-space:nowrap}
 tbody td{padding:12px 14px;border-bottom:1px solid var(--line);vertical-align:middle}
 tbody tr:last-child td{border-bottom:none}
 tbody tr:hover{background:var(--panel-2)}
@@ -402,12 +463,23 @@ tr.flash td{animation:flash 1.6s ease}
   .nav{flex-direction:row;margin-top:0}.brand{border-bottom:none;padding-bottom:0}
   .user-identity{margin-top:0;border-top:none;margin-left:auto}
   .grid{grid-template-columns:repeat(6,1fr)}
+  .kpi-row{grid-template-columns:1fr 1fr}
   .panel.span3,.panel.span4{grid-column:span 3}
   .panel.span5,.panel.span6,.panel.span7,.panel.span8{grid-column:span 6}
 }
 @media(max-width:560px){
   .grid{grid-template-columns:1fr}
   .panel{grid-column:span 1!important}
+  .kpi-row{gap:12px}
+  #view-dashboard .tablewrap{overflow:visible;max-height:none}
+  #view-dashboard .tablewrap table{display:block;width:100%}
+  #view-dashboard .tablewrap thead{display:none}
+  #view-dashboard .tablewrap tbody{display:block;width:100%}
+  #view-dashboard .tablewrap tr{display:block;border:1px solid var(--line);border-radius:var(--r);margin-bottom:12px;padding:10px 12px;background:var(--panel);overflow:hidden}
+  #view-dashboard .tablewrap td{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:5px 0;border:none;text-align:right;font-size:13px}
+  #view-dashboard .tablewrap td:first-child{font-weight:700;font-size:14px;justify-content:flex-start;text-align:left;margin-bottom:4px;padding-bottom:7px;border-bottom:1px solid var(--line)}
+  #view-dashboard .tablewrap td:not(:first-child)::before{content:attr(data-th);color:var(--txt-3);font-size:11px;font-weight:600;text-align:left;white-space:nowrap;margin-right:auto}
+  #view-dashboard .grid{gap:12px}
 }
 .bud-bar{position:relative;height:8px;flex:1;min-width:90px;background:var(--panel-2);border-radius:99px;overflow:hidden;display:inline-block;vertical-align:middle;margin-right:8px}
 .bud-bar > i{display:block;height:100%;border-radius:99px;background:var(--signal)}
@@ -493,7 +565,7 @@ tr.flash td{animation:flash 1.6s ease}
           <span data-i18n="navBalances">餘額</span></a>
       </nav>
       <div class="user-identity">
-        <div class="user-avatar" id="sidebar-avatar">A</div>
+        <div class="user-avatar" id="sidebar-avatar" title="當前登入用戶 · Current user identity">A</div>
         <div class="user-info"><span class="un" id="sidebar-username">admin</span><span class="rl-badge" id="sidebar-role">ADMIN</span></div>
         <div style="padding:0 14px 10px;font-size:10px;color:var(--txt-3);letter-spacing:.5px" id="app-version"></div>
       </div>
@@ -515,16 +587,20 @@ tr.flash td{animation:flash 1.6s ease}
       <!-- ============ DASHBOARD VIEW ============ -->
       <div id="view-dashboard">
 
-        <!-- Gateway status -->
-        <div class="gw" id="gw">
-          <span class="gw-dot ok" id="gw-dot"></span>
-          <span class="gw-status ok" id="gw-status">GATEWAY 運作中</span>
-          <span class="gw-sep"></span>
-          <span class="gw-meta">已註冊 <b id="gw-keys">0</b> keys</span>
-          <span class="gw-sep"></span>
-          <span class="gw-meta">上次同步 <b id="gw-sync">—</b></span>
-          <span class="gw-spacer"></span>
-          <span class="gw-pill enc">AES-256-GCM · 信封加密</span>
+        <!-- Hero：標題 / 版本 / 主操作 -->
+        <div class="dash-hero">
+          <div><div class="dh-title">KeyRelay 鑰驛</div><div class="dh-sub">Local Gateway · 本地優先</div></div>
+          <div class="dh-spacer"></div>
+          <span class="dh-ver" id="dh-ver">v2.1.0</span>
+          <button class="dh-add" id="dh-add" type="button">＋ 新增 Key</button>
+        </div>
+
+        <!-- 4 張 KPI 卡 -->
+        <div class="kpi-row">
+          <div class="kpi" id="kpi-gw"><div class="k-top"><span class="k-dot"></span>Gateway 狀態</div><div class="k-val" id="kpi-gw-val">—</div><div class="k-sub" id="kpi-gw-sub">—</div></div>
+          <div class="kpi" id="kpi-keys"><div class="k-top"><span class="k-dot"></span>已註冊 Keys</div><div class="k-val" id="kpi-keys-val">0</div><div class="k-sub" id="kpi-keys-sub">—</div></div>
+          <div class="kpi" id="kpi-need"><div class="k-top"><span class="k-dot"></span>待處理項目</div><div class="k-val" id="kpi-need-val">0</div><div class="k-sub" id="kpi-need-sub">需即時檢查</div></div>
+          <div class="kpi info" id="kpi-sec"><div class="k-top"><span class="k-dot"></span>安全模式</div><div class="k-val" style="font-size:13px;line-height:1.35">AES-256-GCM</div><div class="k-sub">信封加密 · 本地優先</div></div>
         </div>
 
         <!-- 需要處理 -->
@@ -624,10 +700,10 @@ tr.flash td{animation:flash 1.6s ease}
               <th data-i18n="thCatTag">分類 / 標籤</th>
               <th data-i18n="thPriority" title="路由優先級：數值越低越優先（failover / 優先級 HA 策略使用）">優先級</th>
               <th data-i18n="thWeight" title="加權路由：數值越大，分到嘅流量越多（Weighted 策略使用）">權重</th>
-              <th data-i18n="thExpiry">到期</th>
-              <th data-i18n="thOwner">擁有者</th>
-              <th data-i18n="thStored">已存</th>
-              <th data-i18n="thDetect">偵測</th>
+              <th class="th-vert" data-i18n="thExpiry">到期</th>
+              <th class="th-vert" data-i18n="thOwner">擁有者</th>
+              <th class="th-vert" data-i18n="thStored" title="編輯 priority/weight 儲存成功後會閃現 ✓ · Save confirmation flash">已存</th>
+              <th class="th-vert" data-i18n="thDetect">偵測</th>
             </tr></thead>
             <tbody id="vault-body"></tbody>
           </table>
@@ -1213,11 +1289,18 @@ function ago(){const d=new Date();return d.toLocaleTimeString('zh-TW',{hour:'2-d
 /* ---------- 渲染：Gateway 狀態 ---------- */
 function renderGateway(h){
   const ready = h.proxy_ready;
-  $('#gw-dot').className = 'gw-dot ' + (ready?'ok':'locked');
-  const st = $('#gw-status'); st.className = 'gw-status ' + (ready?'ok':'locked');
-  st.textContent = ready ? 'GATEWAY 運作中' : 'VAULT 已鎖定 / 代理未就緒';
-  $('#gw-keys').textContent = h.count;
-  $('#gw-sync').textContent = ago();
+  // KPI: Gateway 狀態
+  const gw = $('#kpi-gw');
+  $('#kpi-gw-val').textContent = ready ? '運作中' : '已鎖定';
+  $('#kpi-gw-sub').textContent = ready ? '正常收發流量' : '代理未就緒';
+  gw.classList.toggle('ok', ready);
+  gw.classList.toggle('alert', !ready);
+  // KPI: 已註冊 Keys
+  $('#kpi-keys-val').textContent = h.count;
+  const provs = [...new Set(h.keys.map(k=>k.provider))].filter(Boolean);
+  $('#kpi-keys-sub').textContent = provs.length ? provs.join(' · ') : '—';
+  // 版本
+  const ver = $('#dh-ver'); if(ver) ver.textContent = 'v' + (window.APP_VERSION||'2.1.0');
 }
 
 /* ---------- 渲染：需要處理（triage） ---------- */
@@ -1230,10 +1313,14 @@ function buildTriage(h, m, d){
   }
   // 停用 / 退化 / 限速 key
   h.keys.filter(k=>_normHealth(k.health)!=='HEALTHY').forEach(k=>{
-    const sev = _normHealth(k.health)==='DISABLED' ? 'high' : 'med';
-    items.push({sev, ico:_normHealth(k.health)==='DISABLED'?'x':'warn',
+    const norm=_normHealth(k.health);
+    const sev = norm==='DISABLED' ? 'high' : 'med';
+    let sub = '健康未知，因未見最新 check-in 或探測結果';
+    if(norm==='DISABLED') sub = '已停用 · 不在派發名單';
+    else if(norm==='DEGRADED') sub = '健康退化 · 建議檢查或停用';
+    items.push({sev, ico:norm==='DISABLED'?'x':'warn',
       title:`${k.name} — ${hLabel(k.health)} · ${k.provider}`,
-      sub:' 需檢查或停用', target:k.id});
+      sub, target:k.id});
   });
   // 高失敗率 key
   Object.values(m.by_key).filter(b=>b.failures>0 && b.requests>0 && (b.failures/b.requests)>=0.1).forEach(b=>{
@@ -1251,7 +1338,14 @@ const TRI_ICO = {
 };
 function renderTriage(items){
   $('#triage-count').textContent = items.length + ' 項';
+  // KPI: 待處理項目
+  const need = $('#kpi-need');
+  $('#kpi-need-val').textContent = items.length;
+  $('#kpi-need-sub').textContent = items.length ? '需即時檢查' : '全部正常';
+  need.classList.toggle('alert', items.length>0);
   const box = $('#triage-list'); box.innerHTML='';
+  const card = $('#triage');
+  card.classList.toggle('l1', items.length>0);
   if(items.length===0){
     box.innerHTML = `<div class="empty" style="border:none">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6 9 17l-5-5"/></svg>
@@ -1259,23 +1353,56 @@ function renderTriage(items){
       <div class="es">所有憑證健康、無快到期、無異常失敗率。新事件會在此自動浮現。</div></div>`;
     return;
   }
+  // L1 摘要條
+  const note=document.createElement('div'); note.className='triage-note';
+  note.innerHTML=`<span class="st-dot err"></span><b>${items.length} 項</b> 需即時處理 · 點擊展開受影響憑證`;
+  box.appendChild(note);
   items.forEach(it=>{
-    const el = document.createElement('button');
-    el.className='triage-item'; el.dataset.sev=it.sev;
+    const el = document.createElement('div');
+    el.className='triage-item l1-item'; el.dataset.sev=it.sev;
     el.innerHTML = `<span class="tri-ico ${it.sev}">${TRI_ICO[it.ico]||TRI_ICO.warn}</span>
       <span class="tri-body"><span class="tri-title">${it.title}</span><span class="tri-sub">${it.sub}</span></span>
-      <span class="tri-go">處理 →</span>`;
-    el.addEventListener('click',()=>goVault(it.target));
+      <span class="tri-actions">
+        ${it.target?`<button type="button" class="tri-btn chk" data-id="${it.target}">檢查憑證</button>`:''}
+        <button type="button" class="tri-btn det" data-id="${it.target||''}">查看詳情</button>
+      </span>`;
+    el.addEventListener('click',(e)=>{
+      if(e.target.closest('.tri-btn')) return;
+      goVault(it.target);
+    });
     box.appendChild(el);
+    el.querySelectorAll('.tri-btn').forEach(b=>b.addEventListener('click',(e)=>{
+      e.stopPropagation();
+      const id=b.dataset.id;
+      if(b.classList.contains('chk') && id) discoverVaultCred(Number(id));
+      else goVault(id?Number(id):null);
+    }));
   });
 }
 
 /* ---------- 渲染：指標 ---------- */
 function renderMetrics(m){
+  // 零流量 / 無資料：明確區分「零流量」同「低成功率」，唔好顯示誤導 0.0%
+  if(!m || (m.total_requests||0)===0){
+    const srEl=$('#m-sr'); srEl.textContent='暫無數據'; srEl.className='pv nodata';
+    $('#m-sr-meta').textContent='最近 24 小時暫無流量，因此未計算成功率';
+    $('#b-p50').style.width='0%'; $('#v-p50').textContent='—';
+    $('#b-p95').style.width='0%'; $('#v-p95').textContent='—';
+    $('#b-p99').style.width='0%'; $('#v-p99').textContent='—';
+    $('#fc').innerHTML='<div class="pmeta">尚無失敗記錄</div>';
+    $('#t-prompt').textContent='—'; $('#t-completion').textContent='—'; $('#t-total').textContent='—';
+    return;
+  }
   const sr = m.success_rate;
-  $('#m-sr').textContent = sr==null?'—':(sr*100).toFixed(1)+'%';
-  $('#m-sr-meta').textContent = '總請求 ' + fmt(m.total_requests) + ' · 失敗 ' + fmt(m.failure_count);
-  const L = m.latency_ms;
+  const srEl = $('#m-sr');
+  if(sr==null){
+    srEl.textContent='暫無數據'; srEl.className='pv nodata';
+    $('#m-sr-meta').textContent='總請求 ' + fmt(m.total_requests) + ' · 失敗 ' + fmt(m.failure_count);
+  } else {
+    srEl.textContent=(sr*100).toFixed(1)+'%'; srEl.className='pv signal';
+    $('#m-sr-meta').textContent='總請求 ' + fmt(m.total_requests) + ' · 失敗 ' + fmt(m.failure_count);
+  }
+  const L = m.latency_ms||{p50:0,p95:0,p99:0};
   const max = Math.max(L.p50,L.p95,L.p99,1);
   $('#b-p50').style.width=(L.p50/max*100)+'%'; $('#v-p50').textContent=L.p50+' ms';
   $('#b-p95').style.width=(L.p95/max*100)+'%'; $('#v-p95').textContent=L.p95+' ms';
@@ -1297,38 +1424,10 @@ function renderMetrics(m){
     });
   }
   // tokens
-  $('#t-prompt').textContent=fmt(m.tokens.prompt);
-  $('#t-completion').textContent=fmt(m.tokens.completion);
-  $('#t-total').textContent=fmt(m.tokens.total);
-}function renderMetrics(m){
-  const sr = m.success_rate;
-  $('#m-sr').textContent = sr==null?'—':(sr*100).toFixed(1)+'%';
-  $('#m-sr-meta').textContent = '總請求 ' + fmt(m.total_requests) + ' · 失敗 ' + fmt(m.failure_count);
-  const L = m.latency_ms;
-  const max = Math.max(L.p50,L.p95,L.p99,1);
-  $('#b-p50').style.width=(L.p50/max*100)+'%'; $('#v-p50').textContent=L.p50+' ms';
-  $('#b-p95').style.width=(L.p95/max*100)+'%'; $('#v-p95').textContent=L.p95+' ms';
-  $('#b-p99').style.width=(L.p99/max*100)+'%'; $('#v-p99').textContent=L.p99+' ms';
-  // failure categories
-  const fc = m.failures_by_category||{}; const total = Object.values(fc).reduce((a,b)=>a+b,0)||1;
-  const cols = {auth_error:"var(--cipher)",rate_limit:"var(--key)",transport:"var(--danger)",unknown:"var(--txt-3)"};
-  const labels = {auth_error:"認證錯誤",rate_limit:"速率限制",transport:"傳輸錯誤",unknown:"未知"};
-  const fcBox = $('#fc'); fcBox.innerHTML='';
-  if(total===0){
-    fcBox.innerHTML='<div class="pmeta">尚無失敗記錄</div>';
-  } else {
-    Object.entries(fc).forEach(([k,v])=>{
-      const row=document.createElement('div'); row.className='fc-row';
-      row.innerHTML=`<span class="lab"><span class="fc-dot" style="background:${cols[k]||'var(--txt-3)'}"></span>${labels[k]||k}</span>
-        <span class="fc-bar"><i style="width:${v/total*100}%;background:${cols[k]||'var(--txt-3)'}"></i></span>
-        <span class="num">${v}</span>`;
-      fcBox.appendChild(row);
-    });
-  }
-  // tokens
-  $('#t-prompt').textContent=fmt(m.tokens.prompt);
-  $('#t-completion').textContent=fmt(m.tokens.completion);
-  $('#t-total').textContent=fmt(m.tokens.total);
+  const tk = m.tokens||{prompt:0,completion:0,total:0};
+  $('#t-prompt').textContent=fmt(tk.prompt);
+  $('#t-completion').textContent=fmt(tk.completion);
+  $('#t-total').textContent=fmt(tk.total);
 }
 
 /* ---------- 比價參考（Phase 3.1） ---------- */
@@ -1358,6 +1457,7 @@ async function renderPriceCompare(){
         <td>${fmtCtx(m.context_length ?? m.context ?? 0)}</td>
         <td>${fmtLat(m.latency_avg_ms)}</td>
       </tr>`).join('');
+    stampTh(body);
     const cheap = $('#pc-cheapest');
     if(cheap && r.cheapest){
       cheap.textContent = '最平：' + r.cheapest + (r.fastest?' ·  fastest：'+r.fastest:'');
@@ -1368,6 +1468,22 @@ async function renderPriceCompare(){
 }
 
 /* ---------- 渲染：憑證健康表 ---------- */
+/* 手機版表格轉卡片：按 thead 標籤寫 data-th 到每格 */
+function stampTh(tbody){
+  try{
+    const tbl = tbody.closest('table'); if(!tbl) return;
+    const heads = [...tbl.querySelectorAll('thead th')].map(th=>{
+      const k = th.getAttribute('data-i18n');
+      const dict = (typeof I18N!=='undefined' && CUR_LANG && I18N[CUR_LANG])?I18N[CUR_LANG]:null;
+      if(k && dict && dict[k]!=null) return dict[k];
+      return (th.textContent||'').trim();
+    });
+    [...tbody.querySelectorAll('tr')].forEach(tr=>{
+      [...tr.children].forEach((td,i)=>{ if(heads[i]) td.dataset.th = heads[i]; });
+    });
+  }catch(e){}
+}
+
 function renderHealth(h,m){
   $('#hk-count').textContent = h.keys.length + ' keys';
   const body=$('#health-body'); body.innerHTML='';
@@ -1388,6 +1504,7 @@ function renderHealth(h,m){
       <td class="num-cell ${expCls==='danger'?'bad':''}">${k.expiry}</td>`;
     body.appendChild(tr);
   });
+  stampTh(body);
 }
 
 /* ---------- 渲染：最近事件（接 /api/events） ---------- */
@@ -1611,6 +1728,7 @@ async function saveCred(){
 }
 
 $('#add-btn').addEventListener('click', ()=>openCredModal(null));
+$('#dh-add').addEventListener('click', ()=>openCredModal(null));
 $('#cred-test').addEventListener('click', testCred);
 $('#cred-save').addEventListener('click', saveCred);
 $('#cred-cancel').addEventListener('click', ()=>{ $('#cred-modal').hidden=true; clearCredDraft(); });
@@ -1716,6 +1834,7 @@ function renderBudget(b){
       <td><span style="color:${barColor};font-weight:600">${label}</span></td>`;
     body.appendChild(tr);
   });
+  stampTh(body);
 }
 
 /* ---------- 渲染：Check-in 狀態 ---------- */
@@ -1740,6 +1859,7 @@ function renderCheckin(h){
       <td><span class="hstat">${healthGlyph(k.health)}${hLabel(k.health)}</span></td>`;
     body.appendChild(tr);
   });
+  stampTh(body);
 }
 
 /* ---------- 渲染：帳戶餘額（Phase 2F） ---------- */
