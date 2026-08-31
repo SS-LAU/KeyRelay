@@ -280,6 +280,32 @@ def init_db():
             "CREATE INDEX IF NOT EXISTS idx_metrics_snapshots_bucket_ts "
             "ON metrics_snapshots(bucket, ts)"
         )
+        # Phase 2F：per-key per-model 餘額追蹤（rate limit / quota）
+        #   從 upstream response headers 抽取 x-ratelimit-* 資訊，定期刷新
+        #   key_id + model 唯一約束：同一 key 同一 model 只存一條最新記錄
+        c.execute(
+            """CREATE TABLE IF NOT EXISTS key_balances (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                key_id INTEGER NOT NULL,
+                model TEXT NOT NULL,
+                provider TEXT NOT NULL DEFAULT '',
+                rpm_remaining INTEGER NOT NULL DEFAULT -1,
+                rpm_limit INTEGER NOT NULL DEFAULT -1,
+                tpm_remaining INTEGER NOT NULL DEFAULT -1,
+                tpm_limit INTEGER NOT NULL DEFAULT -1,
+                reset_at TEXT NOT NULL DEFAULT '',
+                balance_pct REAL NOT NULL DEFAULT 100.0,
+                tier TEXT NOT NULL DEFAULT '',
+                updated_at TEXT NOT NULL,
+                UNIQUE(key_id, model)
+            )"""
+        )
+        c.execute(
+            "CREATE INDEX IF NOT EXISTS idx_key_balances_key_id ON key_balances(key_id)"
+        )
+        c.execute(
+            "CREATE INDEX IF NOT EXISTS idx_key_balances_provider ON key_balances(provider)"
+        )
 
 def _add_col(c, table, col, definition):
     cols = [r["name"] for r in c.execute(f"PRAGMA table_info({table})").fetchall()]
@@ -662,6 +688,97 @@ def export_metrics() -> str:
     for k, v in snap.items():
         writer.writerow({"key": k, "value": v})
     return buf.getvalue()
+
+
+# ---------- Phase 2F：per-key per-model 餘額追蹤 ----------
+def upsert_balance(key_id: int, model: str, provider: str = "",
+                   rpm_remaining: int = -1, rpm_limit: int = -1,
+                   tpm_remaining: int = -1, tpm_limit: int = -1,
+                   reset_at: str = "", balance_pct: float = 100.0,
+                   tier: str = "") -> int:
+    """Upsert 一條 key_balances 記錄（UNIQUE(key_id, model)）。
+    返回 row id。"""
+    now = dt.datetime.now(dt.timezone.utc).isoformat()
+    with _conn() as c:
+        c.execute(
+            """INSERT INTO key_balances (key_id, model, provider, rpm_remaining, rpm_limit,
+                tpm_remaining, tpm_limit, reset_at, balance_pct, tier, updated_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(key_id, model) DO UPDATE SET
+                provider=excluded.provider,
+                rpm_remaining=excluded.rpm_remaining, rpm_limit=excluded.rpm_limit,
+                tpm_remaining=excluded.tpm_remaining, tpm_limit=excluded.tpm_limit,
+                reset_at=excluded.reset_at, balance_pct=excluded.balance_pct,
+                tier=excluded.tier, updated_at=excluded.updated_at""",
+            (key_id, model, provider, rpm_remaining, rpm_limit,
+             tpm_remaining, tpm_limit, reset_at, balance_pct, tier, now),
+        )
+        return c.execute("SELECT last_insert_rowid()").fetchone()[0]
+
+
+def get_balances(provider_filter: str = "", tier_filter: str = "",
+                 page: int = 1, per_page: int = 10) -> dict:
+    """查詢餘額列表，支援 provider/tier 篩選 + 分頁。
+    Returns dict: total, page, per_page, data: [ {key_id, model, provider, ...}, ... ]
+    """
+    where_parts = []
+    params = []
+    if provider_filter:
+        where_parts.append("provider=?")
+        params.append(provider_filter)
+    if tier_filter:
+        where_parts.append("tier=?")
+        params.append(tier_filter)
+    where_sql = (" WHERE " + " AND ".join(where_parts)) if where_parts else ""
+    with _conn() as c:
+        total = c.execute(f"SELECT COUNT(*) FROM key_balances{where_sql}", params).fetchone()[0]
+        offset = (page - 1) * per_page
+        rows = c.execute(
+            f"""SELECT kb.*, c.name AS cred_name, c.key_hint, c.category
+                FROM key_balances kb
+                LEFT JOIN credentials c ON c.id = kb.key_id
+                {where_sql}
+                ORDER BY kb.key_id, kb.model
+                LIMIT ? OFFSET?""",
+            (*params, per_page, offset),
+        ).fetchall()
+    data = []
+    for r in rows:
+        data.append({
+            "id": r["id"], "key_id": r["key_id"],
+            "cred_name": r["cred_name"] or f"key#{r['key_id']}",
+            "key_hint": r["key_hint"] or "",
+            "model": r["model"], "provider": r["provider"],
+            "rpm_remaining": r["rpm_remaining"], "rpm_limit": r["rpm_limit"],
+            "tpm_remaining": r["tpm_remaining"], "tpm_limit": r["tpm_limit"],
+            "reset_at": r["reset_at"], "balance_pct": round(r["balance_pct"], 1),
+            "tier": r["tier"], "updated_at": r["updated_at"],
+            "category": r["category"] or "",
+        })
+    return {"total": total, "page": page, "per_page": per_page, "data": data}
+
+
+def get_balances_by_key(key_id: int) -> list:
+    """取某個 credential 嘅全部模型餘額（用於帳戶卡片展示）。"""
+    with _conn() as c:
+        rows = c.execute(
+            """SELECT * FROM key_balances WHERE key_id=?
+               ORDER BY model""", (key_id,),
+        ).fetchall()
+    return [{
+        "id": r["id"], "model": r["model"], "provider": r["provider"],
+        "rpm_remaining": r["rpm_remaining"], "rpm_limit": r["rpm_limit"],
+        "tpm_remaining": r["tpm_remaining"], "tpm_limit": r["tpm_limit"],
+        "reset_at": r["reset_at"], "balance_pct": round(r["balance_pct"], 1),
+        "tier": r["tier"], "updated_at": r["updated_at"],
+    } for r in rows]
+
+
+def delete_balance(key_id: int, model: str) -> bool:
+    """刪除一條餘額記錄。"""
+    with _conn() as c:
+        cur = c.execute("DELETE FROM key_balances WHERE key_id=? AND model=?", (key_id, model))
+        return cur.rowcount > 0
 
 
 # ---------- Phase 3：events 時間線（bounded ring buffer，metadata only）----------

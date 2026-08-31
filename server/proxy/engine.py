@@ -128,6 +128,63 @@ def take_snapshot() -> None:
         pass
 
 
+def _extract_and_save_balance(resp_headers: dict, key_id: int,
+                               model: str, provider: str) -> None:
+    """從 upstream response headers 抽取 rate limit 資訊，upsert 到 key_balances 表。
+    支援 OpenAI / Anthropic 格式嘅 x-ratelimit-* headers。
+    靜默失敗——唔好因為餘額追蹤 error 影響代理轉發主流程。"""
+    try:
+        import server.db as _db
+        hdrs = {k.lower(): v for k, v in resp_headers.items()}
+        # OpenAI format: x-ratelimit-remaining-requests, x-ratelimit-limit-requests
+        #                x-ratelimit-remaining-tokens,  x-ratelimit-limit-tokens
+        #                x-ratelimit-reset-requests (unix timestamp)
+        rpm_rem = _int_header(hdrs.get("x-ratelimit-remaining-requests")
+                              or hdrs.get("x-ratelimit-remaining"))
+        rpm_lim = _int_header(hdrs.get("x-ratelimit-limit-requests")
+                              or hdrs.get("x-ratelimit-limit"))
+        tpm_rem = _int_header(hdrs.get("x-ratelimit-remaining-tokens")
+                              or hdrs.get("x-ratelimit-remaining-tokens"))
+        tpm_lim = _int_header(hdrs.get("x-ratelimit-limit-tokens")
+                              or hdrs.get("x-ratelimit-limit-tokens"))
+        reset_ts = hdrs.get("x-ratelimit-reset") or hdrs.get("x-ratelimit-reset-requests") or ""
+        # 計算 balance_pct（以 RPM 為主，TPM 為輔）
+        if rpm_lim > 0 and rpm_rem >= 0:
+            pct = round(rpm_rem / rpm_lim * 100, 1)
+        elif tpm_lim > 0 and tpm_rem >= 0:
+            pct = round(tpm_rem / tpm_lim * 100, 1)
+        else:
+            pct = 100.0  # 冇 header → 假設滿額
+        # 推斷 tier（簡單 heuristic）
+        tier = ""
+        if "pro" in (hdrs.get("x-stainless-tier", "") or "").lower():
+            tier = "PRO"
+        elif "ultra" in (hdrs.get("x-stainless-tier", "") or "").lower():
+            tier = "ULTRA"
+        elif rpm_lim <= 50:
+            tier = "FREE"
+        else:
+            tier = ""  # 未知
+        _db.upsert_balance(
+            key_id=key_id, model=model, provider=provider,
+            rpm_remaining=rpm_rem, rpm_limit=rpm_lim,
+            tpm_remaining=tpm_rem, tpm_limit=tpm_lim,
+            reset_at=reset_ts, balance_pct=pct, tier=tier,
+        )
+    except Exception:
+        pass  # 靜默：餘額追蹤唔可以搞垮代理
+
+
+def _int_header(v: str | None) -> int:
+    """安全轉 header value → int，失敗返 -1。"""
+    if v is None:
+        return -1
+    try:
+        return int(v)
+    except (ValueError, TypeError):
+        return -1
+
+
 # ---------------- B2 retry / failover 協調 ----------------
 # 三權責嚴格分離：
 #   KeyPool.select()        → 揀 key（唔知點解 request 失敗）
@@ -430,6 +487,8 @@ async def handle(provider: str, incoming_body: dict, client: httpx.AsyncClient |
                  cost_usd=round(cost, 6))
             # Phase 2C-2: 扣 budget，超額即 auto-disable
             await _charge_budget(key.id, cost)
+            # Phase 2F: 抽取 rate limit headers → 餘額追蹤
+            _extract_and_save_balance(dict(resp.headers), key.id, selected_model, selected_provider)
             return in_adapter.format_response(out_adapter.parse_response(resp.json()))
 
         # failure path
@@ -595,6 +654,11 @@ async def handle_stream(provider: str, incoming_body: dict, client: httpx.AsyncC
                      fallback=is_fallback, cost_usd=round(cost, 6))
                 # Phase 2C-2: streaming 成功都要扣 budget
                 await _charge_budget(key.id, cost)
+                # Phase 2F: 抽取 rate limit headers → 餘額追蹤
+                try:
+                    _extract_and_save_balance(dict(resp.headers), key.id, selected_model, selected_provider)
+                except Exception:
+                    pass  # streaming path resp 可能已被 consume
                 return  # 整條 stream 成功收尾
             except Exception as e:
                 action = classifier.classify(None, None, e)

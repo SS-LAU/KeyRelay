@@ -433,6 +433,9 @@ tr.flash td{animation:flash 1.6s ease}
         <a data-view="trends">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M7 16l4-8 4 5 4-9"/></svg>
           <span data-i18n="navTrends">趨勢 / 匯出</span></a>
+        <a data-view="balances">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/><circle cx="17" cy="16" r="1"/></svg>
+          <span data-i18n="navBalances">餘額</span></a>
       </nav>
       <div class="user-identity">
         <div class="user-avatar" id="sidebar-avatar">A</div>
@@ -623,6 +626,42 @@ tr.flash td{animation:flash 1.6s ease}
           <span id="export-status" class="hint" style="margin-left:8px"></span>
         </div>
       </div>
+
+      <!-- ============ BALANCES VIEW (Phase 2F) ============ -->
+      <div id="view-balances" style="display:none">
+        <div class="shead">
+          <h2 data-i18n="hBalances">帳戶餘額</h2>
+          <span class="count" id="balance-count">0 條</span>
+          <span class="hint" data-i18n="balHint">每 key 每模型 rate limit 餘額 · 自動從 upstream headers 抽取</span>
+        </div>
+        <!-- 篩選 bar -->
+        <div class="fld" style="display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap">
+          <label style="font-size:12px;color:var(--txt-2);white-space:nowrap" data-i18n="balFilterTier">等級</label>
+          <select id="bal-tier" style="padding:4px 8px;border:1px solid var(--border);border-radius:6px;background:var(--bg-1);color:var(--txt-1);font-size:12px">
+            <option value="" data-i18n="balAll">全部</option>
+            <option value="PRO">PRO</option>
+            <option value="ULTRA">ULTRA</option>
+            <option value="FREE">FREE</option>
+          </select>
+          <button class="add-btn" id="bal-refresh" type="button" style="margin-left:auto" data-i18n="balRefreshBtn">⟳ 重新整理</button>
+          <span id="bal-last-update" class="hint" style="font-size:11px"></span>
+        </div>
+        <!-- 帳戶卡片網格 -->
+        <div id="balances-grid" class="grid" style="grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px"></div>
+        <!-- 分頁 -->
+        <div id="bal-pagination" style="display:flex;justify-content:space-between;align-items:center;margin-top:16px;padding-top:12px;border-top:1px solid var(--border)">
+          <span id="bal-page-info" style="font-size:12px;color:var(--txt-3)"></span>
+          <div style="display:flex;gap:6px">
+            <button class="add-btn" id="bal-prev" type="button" disabled style="padding:4px 12px;font-size:12px">&laquo;</button>
+            <span id="bal-pages" style="font-size:12px;color:var(--txt-2);line-height:28px"></span>
+            <button class="add-btn" id="bal-next" type="button" disabled style="padding:4px 12px;font-size:12px">&raquo;</button>
+          </div>
+        </div>
+        <div id="bal-empty" class="panel" style="display:none;text-align:center;padding:40px;color:var(--txt-3)">
+          <p data-i18n="balEmpty">暫無餘額數據。透過代理轉發請求後，系統會自動從 upstream response headers 抽取 rate limit 資訊。</p>
+        </div>
+      </div>
+
       <!-- ============ SETTINGS VIEW (Phase 3) ============ -->
       <div id="view-settings" style="display:none">
         <div class="shead"><h2 data-i18n="hSettings">設定</h2><span class="hint">Phase 3 · 本地優先 · 部分選項留待後續</span></div>
@@ -1560,6 +1599,134 @@ function renderCheckin(h){
   });
 }
 
+/* ---------- 渲染：帳戶餘額（Phase 2F） ---------- */
+let _balState = { data: [], page: 1, perPage: 10, tier: '', total: 0 };
+
+function _balCountdown(resetAt) {
+  if (!resetAt) return '';
+  const t = parseInt(resetAt);
+  if (isNaN(t) || t <= 0) return '';
+  const diff = t - Math.floor(Date.now() / 1000);
+  if (diff <= 0) return '<span style="color:var(--ok)">已重置</span>';
+  const d = Math.floor(diff / 86400), h = Math.floor((diff % 86400) / 3600),
+        m = Math.floor((diff % 3600) / 60);
+  let s = '';
+  if (d > 0) s += d + 'd ';
+  if (h > 0 || d > 0) s += h + 'h ';
+  s += m + 'm';
+  return `<span class="hint" style="font-size:11px">${s}</span>`;
+}
+
+function _balPctColor(pct) {
+  if (pct >= 80) return 'color:var(--ok)';
+  if (pct >= 30) return 'color:var(--warn)';
+  return 'color:var(--err)';
+}
+
+function _balTierBadge(tier) {
+  if (!tier) return '';
+  const map = { PRO: '#4f46e5', ULTRA: '#7c3aed', FREE: '#059669' };
+  const c = map[tier] || 'var(--txt-3)';
+  return `<span style="background:${c};color:#fff;font-size:10px;padding:1px 6px;border-radius:4px;font-weight:600">${tier}</span>`;
+}
+
+function _modelIcon(model) {
+  const m = (model || '').toLowerCase();
+  if (m.includes('gpt')) return '🟢';
+  if (m.includes('gemini')) return '💎';
+  if (m.includes('claude')) return '🟠';
+  if (m.includes('sonnet')) return '🟠';
+  if (m.includes('opus')) return '🔴';
+  return '⚪';
+}
+
+async function loadBalances() {
+  const grid = $('#balances-grid');
+  const empty = $('#bal-empty');
+  const countEl = $('#balance-count');
+  try {
+    const params = { page: _balState.page, per_page: _balState.perPage };
+    if (_balState.tier) params.tier = _balState.tier;
+    const res = await api('GET', '/api/balances', null, params);
+    _balState.total = res.total;
+    _balState.data = res.data || [];
+    countEl.textContent = _balState.total + ' 條';
+
+    if (_balState.total === 0) {
+      grid.innerHTML = '';
+      empty.style.display = '';
+      $('#bal-pagination').style.display = 'none';
+      return;
+    }
+    empty.style.display = 'none';
+    $('#bal-pagination').style.display = '';
+
+    // 按 key_id 分組成帳戶卡片
+    const byKey = {};
+    (_balState.data).forEach(row => {
+      if (!byKey[row.key_id]) byKey[row.key_id] = { name: row.cred_name, hint: row.key_hint, category: row.category, models: [] };
+      byKey[row.key_id].models.push(row);
+    });
+
+    grid.innerHTML = '';
+    Object.entries(byKey).forEach(([kid, card]) => {
+      const div = document.createElement('div');
+      div.className = 'panel';
+      div.style.cssText = 'padding:14px;border-radius:12px;overflow:hidden;min-width:0';
+      // 卡片 header：帳戶名 + checkbox
+      const modelsHtml = card.models.map(m => `
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--border);gap:8px">
+          <div style="display:flex;align-items:center;gap:6px;min-width:0;flex:1">
+            <span style="flex-shrink:0">${_modelIcon(m.model)}</span>
+            <span style="font-size:12px;color:var(--txt-1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${m.model}</span>
+            ${_balTierBadge(m.tier)}
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;flex-shrink:0">
+            ${_balCountdown(m.reset_at)}
+            <span style="font-size:13px;font-weight:700;${_balPctColor(m.balance_pct)}">${m.balance_pct}%</span>
+          </div>
+        </div>
+      `).join('');
+
+      div.innerHTML = `
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;padding-bottom:8px;border-bottom:2px solid var(--border)">
+          <input type="checkbox" style="accent-color:var(--primary)" />
+          <div style="min-width:0;flex:1">
+            <div style="font-size:13px;font-weight:600;color:var(--txt-1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${card.name}</div>
+            <div style="font-size:11px;color:var(--txt-3)">${card.hint || ''}${card.category ? ' · ' + card.category : ''}</div>
+          </div>
+          <span class="count" style="flex-shrink:0">${card.models.length} 模型</span>
+        </div>
+        <div>${modelsHtml}</div>`;
+      grid.appendChild(div);
+    });
+
+    // 分頁狀態
+    const totalPages = Math.max(1, Math.ceil(_balState.total / _balState.perPage));
+    $('#bal-page-info').textContent = `顯示第 ${(_balState.page - 1) * _balState.perPage + 1} 到 ${Math.min(_balState.page * _balState.perPage, _balState.total)} 條，共 ${_balState.total} 條`;
+    $('#bal-pages').textContent = `${_balState.page} / ${totalPages}`;
+    $('#bal-prev').disabled = _balState.page <= 1;
+    $('#bal-next').disabled = _balState.page >= totalPages;
+
+    // 更新時間
+    $('#bal-last-update').textContent = '更新於 ' + new Date().toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  } catch (e) {
+    grid.innerHTML = `<div class="empty" style="padding:20px"><div class="et">載入失敗</div><div class="es">${String(e)}</div></div>`;
+  }
+}
+
+// 篩選 / 分頁 / 刷新 event binding（喺 DOMContentLoaded 裡 call）
+function initBalances() {
+  $('#bal-tier')?.addEventListener('change', e => {
+    _balState.tier = e.target.value;
+    _balState.page = 1;
+    loadBalances();
+  });
+  $('#bal-refresh')?.addEventListener('click', () => loadBalances());
+  $('#bal-prev')?.addEventListener('click', () => { if (_balState.page > 1) { _balState.page--; loadBalances(); } });
+  $('#bal-next')?.addEventListener('click', () => { if (_balState.page * _balState.perPage < _balState.total) { _balState.page++; loadBalances(); } });
+}
+
 /* ---------- 代理管理（Phase 1） ---------- */
 const AGENT_LABEL = {codex:"Codex",claude_code:"Claude Code",opencode:"OpenCode",custom:"Custom"};
 function agentBadge(status){
@@ -2061,6 +2228,7 @@ async function load(){
       renderBudget(b);
       renderCheckin(h);
       loadAgents();
+      loadBalances();
     }catch(e){
       $('#events').innerHTML=`<div class="empty"><div class="et">無法載入</div><div class="es">${String(e)}</div></div>`;
     }finally{
@@ -2094,6 +2262,7 @@ async function load(){
       renderBudget(b);
       renderCheckin(h);
       loadAgents();
+      loadBalances();
   }catch(e){
     /* 401 -> session expired */
     if(String(e).includes('401') || String(e).includes('未登入') || String(e).includes('JWT 無效')){
@@ -2189,6 +2358,8 @@ $('#lock-btn').addEventListener('click', async ()=>{
   showLoginModal();
 });
 $('#refresh-btn').addEventListener('click',load);
+/* 初始化餘額面板 event binding */
+try{ initBalances(); }catch(e){ console.warn('[KR] initBalances:',e); }
 /* 頂層 error boundary：確保就算 load() crash 都唔會拖死頁面 */
 try{ load(); }catch(e){ console.error('[KR] load() crash:',e); document.body.insertAdjacentHTML('afterbegin','<div style="position:fixed;top:0;left:0;right:0;background:#c53030;color:#fff;padding:8px 14px;font:13px/1.4 system-ui;z-index:99999">⚠ KeyRelay JS error: '+String(e).replace(/</g,'\\&lt;')+' <small style="opacity:.6">(Console 有詳情)</small></div>'); }
 setInterval(function(){ try{ load(); }catch(e){ console.error('[KR] interval load crash:',e); } }, 30000);

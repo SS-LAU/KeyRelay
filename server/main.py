@@ -886,6 +886,33 @@ def api_budget_set(req: BudgetReq, dek: bytes = Depends(_require_admin)):
     return {"ok": True, "key_id": req.key_id, "limit_usd": req.limit_usd}
 
 
+# ---------- Phase 2F：per-key per-model 餘額追蹤 ----------
+@app.get("/api/balances")
+def api_balances(
+    request: Request,
+    provider: str = "",
+    tier: str = "",
+    page: int = 1,
+    per_page: int = 10,
+    _ctx=Depends(_require_scope("metrics:read")),
+):
+    """返回每 key 每模型嘅 rate limit 餘額，支援 provider/tier 篩選 + 分頁。"""
+    result = db.get_balances(
+        provider_filter=provider,
+        tier_filter=tier,
+        page=page,
+        per_page=per_page,
+    )
+    # 附上 credential 基本資訊（name, key_hint）用於前端卡片展示
+    return result
+
+
+@app.get("/api/balances/by-key/{key_id}")
+def api_balance_by_key(key_id: int, _ctx=Depends(_require_scope("metrics:read"))):
+    """取某個 credential 全部模型餘額（帳戶卡片用）。"""
+    return db.get_balances_by_key(key_id)
+
+
 def _owns(cid: int, uid: int, role: str) -> bool:
     """admin 擁有全部；viewer 只擁有自己嘅 key。"""
     if role == "admin":
