@@ -1,0 +1,65 @@
+# KeyRelay 真·Backlog（已校正，2026-09-04）
+
+> 來源：`docs/PRD.md` §9 + 對 `static/index.html` 真碼核對。只列**真正未完成**。
+> 過期策略文：`deliverables/product-strategy/*`（已標「已過期」）。
+
+## 已核對事實
+- UI 係 **live 模式**（`USE_DEMO=false`，演示 banner 自動隱藏），唔係假數據。
+- `預算監控` / `代理管理` / `最近事件`（/api/events）/ `餘額`（/api/balances）全部接真 API 並已 render。
+
+---
+
+## ✅ P0 — 已完成（2026-09-04）
+### B2 · 價格比較前端頁
+- **證據**：backend `/api/price-compare` 有（Phase 3.1）；i18n 全準備好（`priceHint` / `priceQ` / `thModel` / `thIn1K` / `thOut1K` / `thUsd` / `thProviders` / `thContext` / `thLatency`）。
+- **做咗**：`static/index.html` 加 nav「價格比較」+ `#view-price`（prompt/completion tokens 輸入 + 比較掣）+ `loadPriceCompare()` 接 `/api/price-compare`，表格按 est_cost 升序、最平 model 標 `最平` badge、顯示 fastest proxy；空狀態 + demo 模式 + 錯誤處理齊。
+- **驗收**：開 dashboard → 價格比較 → 改 tokens 點「比較」→ 出成本排序表。
+
+---
+
+## P1 — 規格 polish（非阻斷）
+### B1 · 預算 gauge 型態
+- **證據**：`DASHBOARD_DESIGN_SPEC.md` #9 要「budget gauge」；而家 dashboard 有「額度監控」table 接 `/api/budget`（`renderBudget` 已做）。功能已接，只係係 table + 用量 bar，唔係 arc gauge。
+- **決定**：若 spec 要 gauge 視覺就列 polish；否則可當 done。
+### B5 · Gateway 三態 / 到期分桶 / viewer 縮範圍
+- `DASHBOARD_DESIGN_SPEC.md` #2（degraded 三態）、#4（到期 7d/30d/expired 分桶）、#7（viewer role 縮範圍）仍未做。
+
+### #3d · viewer owner-scoping 後端授權（/api/metrics 等）  ← #7 後端半（前端已 done）
+- **證據**（對真碼）：
+  - `server/main.py:859` `/api/metrics` → `engine.proxy_metrics()` → `metrics.snapshot()`，返全 pool 聚合；`by_key` 按 key_id 分但**無 owner 過濾**。
+  - `server/main.py:868` `/api/budget` → `_budget.tracker.state()` 全局。
+  - `server/main.py:890` `/api/balances` → `db.get_balances()` **無 owner 參數**；`server/main.py:911` `/api/balances/by-key/{key_id}` 只用 `metrics:read`，**無 `_owns()` 檢查**（viewer 可查任意 key）。
+  - `server/main.py:1578` `/api/metrics/history` → `get_metrics_history()`，每行 `by_key_json` 全局。
+  - 授權面：`db.py:1324` `READONLY_SCOPES` 含 `metrics:read`/`metrics:write`/`budget:read` → **viewer 可 call 上述全部端點**，直接見晒所有 key 數據（前端 `#7` 隱 admin 控制純屬裝飾，後端漏咗＝安全漏洞）。
+  - 可重用原語：`db.list_creds(dek, q, viewer_id=, is_admin=)`（`db.py:915`，viewer 時 `WHERE owner_id=? OR owner_id IS NULL`）→ 攞 owned key id set；per-key 端點已用 `_owns()`（`main.py:916`）。
+- **問題**：viewer 經 API 直接攞到全量 metrics / budget / balances / history，繞過前端隱藏。
+- **預期行為**：`role=="viewer"` 時上述端點只返自己 owner（及 `owner_id IS NULL`）嘅 key；`admin` 返全部（保持現狀）。
+- **建議做法**：
+  1. 加 helper：`owned_ids = {c["id"] for c in db.list_creds(dek, viewer_id=uid, is_admin=is_admin)}`（或更輕嘅 `SELECT id ... WHERE owner_id=? OR owner_id IS NULL`）。
+  2. `/api/metrics`：filter `snap["by_key"]` 只留 `str(id) in owned_ids`；**重計** total_requests/success/failure/tokens/cost_usd 只用 owned；`by_provider` 只聚合 owned keys。**例外**：`latency_ms`/histogram 係全局 `_latencies` 名單聚合、無 per-key 維度 → 建議 viewer 保留全局 latency（低敏感度）或 deferred（要 per-key latency 追蹤先可以精確切）。empty owned → 返零值結構（勿 500）。
+  3. `/api/budget`：filter `tracker.state()` by `key_id in owned_ids`。
+  4. `/api/balances`：`get_balances()` 加 owner 過濾參數（或 post-filter by owned_ids）；`/api/balances/by-key/{key_id}` 加 `_owns(cid, uid, role)` 檢查（401/404 當冇權）。
+  5. `/api/metrics/history`：`get_metrics_history()` 加 `owner_ids` 參數，每行 parse `by_key_json` 後 filter + 重計 row 總數。
+- **相依**：#7 前端（done）。等價於把 #7 嘅授權落到後端。
+- **驗收**：viewer token → `/api/metrics` 嘅 `by_key` 只含自己 key、`/api/budget` 只自己、`/api/alances/by-key/<他人>` 被拒；admin token → 不變（全量）。補 pytest（server/tests）模擬 viewer vs admin。
+
+---
+
+## P2 — 新功能
+### B4 · WebDAV 加密備份（未做，默認關、用家自配）
+### B6 · Agent 自動掃描排程成熟度（Phase 2 部分）
+
+---
+
+## 已做（刪出 backlog，避免重複排）
+- ✅ B3 代理管理視圖：`loadAgents` + scan + per-agent token issue/revoke/status + 狀態監控，nav「代理管理」已接。
+- ✅ #1 事件時間線：`/api/events` + `renderEvents` 已做。
+- ✅ 預算 dashboard 接入（table 形式）。
+
+---
+
+## 開放問題（待拍板）
+- price-compare 頁 UI 範圍（input 形式 / 結果表）
+- WebDAV 備份是否做
+- viewer 縮範圍：前端 #7 已落實；後端 owner-scoping 見 **#3d**（待做）
+- 三份策略文歸檔方式
