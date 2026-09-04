@@ -44,6 +44,21 @@
 - **驗收**：viewer token → `/api/metrics` 嘅 `by_key` 只含自己 key、`/api/budget` 只自己、`/api/alances/by-key/<他人>` 被拒；admin token → 不變（全量）。補 pytest（server/tests）模擬 viewer vs admin。
 - **狀態**：✅ 已實作（`server/main.py` · `server/db.py` · `server/proxy/metrics.py`）+ 5 個 pytest 全過（`tests/test_viewer_scoping.py`）；viewer 只見自己 key，admin/service 唔受影響。implement 筆記：metrics `by_key` 加 per-key `provider/prompt/completion/requests_with_tokens`（`.get` 兼容 running-server 舊 key）；history `by_key` 係 list 格式（`[{"key":...}]`）過濾。
 
+### #3e · 修復 B2/主題 commit 遺留嘅 3 個 frontend-wiring 測試失敗  [P1 · 回歸]
+- **證據**（對真碼 `static/index.html` + `tests/test_frontend_wiring.py`；`.venv/bin/python -m pytest tests/test_frontend_wiring.py` → `3 failed, 23 passed`）：
+  1. `test_theme_toggle_button_exists_and_wired` 斷言 `id="theme-btn"` / `#theme-btn`，但 B2/主題將頂欄主題掣改名做 `theme-toggle`（`static/index.html:733` `<button ... id="theme-toggle" ...>`，head script `:31,34` `getElementById('theme-toggle')`）。功能正常（掣有綁 handler），純屬測試過時。
+  2. `test_cred_modal_uses_hidden_attribute` 斷言脆弱 substring `'<div id="cred-modal" class="modal" hidden>'`，但 `static/index.html:3066` 實際係 `<div id="cred-modal" class="modal" hidden data-page-node-id="...">`——`hidden` 屬性**仲喺**，只係 B2/主題喺 `hidden` 同 `>` 之間插咗 `data-page-node-id` 屬性，令 substring 唔 match。功能正常。
+  3. `test_all_selector_ids_resolve` 捕獲 JS 引用咗唔存在嘅 element：`static/index.html:2879,2913` `const _gk=$('#gw-keys'); if(_gk) _gk.textContent='·';`——全篇冇 `id="gw-keys"`（orphaned 死碼，被 `if(_gk)` guard 住唔會爆，但係潛在死碼；同行 `$('#m-sr').classList.add('sk')` 係真嘢要留）。
+- **問題**：B2 價格比較頁 + 主題/半透明 commit（`5899f90`）重構咗 `index.html`，令呢 3 個靜態回歸測試失效；功能本身無受損（主題切換、modal `hidden` 都 work）。
+- **預期行為**：`tests/test_frontend_wiring.py` 3 個失敗要變 pass，且唔好降低測試保護力。
+- **建議做法**：
+  1. 修測試過時斷言：`test_theme_toggle_button_exists_and_wired` 改查 `id="theme-toggle"`（唔好改 app 掣名，佢同 `lang-toggle` 配對）；`test_cred_modal_uses_hidden_attribute` 改用 regex `id="cred-modal"[^>]*\shidden\b` 代替脆弱 substring。
+  2. 清 orphaned 死碼：`static/index.html:2879` 同 `:2913` 刪走 `$('#gw-keys')` 部分，留 `$('#m-sr').classList.add('sk');`（兩行各變 `$('#m-sr').classList.add('sk');`）。
+  3. 重跑 `.venv/bin/python -m pytest tests/test_frontend_wiring.py` 確認 26 passed。
+- **相依**：#3d（已 done，無關）；無 backend 改動。
+- **驗收**：`pytest tests/test_frontend_wiring.py` 全綠（26 passed）；`git grep gw-keys` 歸零。
+- **狀態**：⬜ 未做（待開工）。
+
 ---
 
 ## P2 — 新功能
