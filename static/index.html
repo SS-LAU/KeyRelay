@@ -2876,7 +2876,7 @@ async function load(){
   /* demo mode: skip auth, render simulated data (原型預覽不攔截) */
   if(USE_DEMO){
     const btn=$('#refresh-btn'); if(btn) btn.classList.add('spin');
-    const _gk=$('#gw-keys'); if(_gk) _gk.textContent='·'; $('#m-sr').classList.add('sk');
+    $('#m-sr').classList.add('sk');
     try{
       const {health:h, metrics:m, dashboard:d, budget:b} = await getState();
       renderGateway(h);
@@ -2910,7 +2910,7 @@ async function load(){
 
   const btn=$('#refresh-btn'); if(btn) btn.classList.add('spin');
   // skeleton
-  const _gk=$('#gw-keys'); if(_gk) _gk.textContent='·'; $('#m-sr').classList.add('sk');
+  $('#m-sr').classList.add('sk');
   try{
     const {health:h, metrics:m, dashboard:d, budget:b} = await getState();
     renderGateway(h);

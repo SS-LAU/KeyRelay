@@ -102,7 +102,7 @@ def test_all_selector_ids_resolve():
 def test_cred_modal_uses_hidden_attribute():
     """modal 要用 `hidden` 屬性（配合 .modal[hidden]{display:none}），唔好淨係改 style.display。"""
     html = _html()
-    assert '<div id="cred-modal" class="modal" hidden>' in html, \
+    assert re.search(r'<div id="cred-modal"[^>]*\shidden\b', html), \
         "cred-modal 應該用 hidden 屬性做初始隱藏"
 
 
@@ -131,8 +131,8 @@ def test_theme_blocks_only_override_colors():
 def test_theme_toggle_button_exists_and_wired():
     """主題切換掣要存在（有 id）且 inline JS 有綁 click handler。"""
     html, js = _html(), _inline_js(_html())
-    assert 'id="theme-btn"' in html, "頂欄冇主題切換掣"
-    assert "#theme-btn" in js, "theme-btn 冇喺 JS 入面 reference"
+    assert 'id="theme-toggle"' in html, "頂欄冇主題切換掣"
+    assert "getElementById('theme-toggle')" in js, "theme-toggle 冇喺 JS 入面 reference（應用 getElementById 綁 click）"
 
 
 def test_theme_persisted_to_localstorage():
