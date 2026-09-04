@@ -38,9 +38,13 @@ class RequestMetrics:
         self.total_cost_usd: float = 0.0
         # latency histogram（毫秒）
         self._latencies: list[float] = []
-        # per-key：key_id → {requests/success/fail/tokens/cost_usd}
+        # per-key：key_id → {requests/success/fail/tokens/cost_usd/provider/prompt/completion/rwt}
         self.by_key: dict[int, dict[str, Any]] = defaultdict(
-            lambda: {"requests": 0, "success": 0, "failures": 0, "total_tokens": 0, "cost_usd": 0.0}
+            lambda: {
+                "requests": 0, "success": 0, "failures": 0, "total_tokens": 0,
+                "cost_usd": 0.0, "provider": "", "prompt_tokens": 0,
+                "completion_tokens": 0, "requests_with_tokens": 0,
+            }
         )
         # per-provider：provider → {requests/success/fail/tokens/cost_usd}
         self.by_provider: dict[str, dict[str, Any]] = defaultdict(
@@ -89,6 +93,7 @@ class RequestMetrics:
             kd = self.by_key[key_id]
             kd["requests"] += 1
             kd["name"] = key_name
+            kd["provider"] = provider
             if is_success:
                 kd["success"] += 1
             else:
@@ -97,6 +102,9 @@ class RequestMetrics:
                 kd["total_tokens"] += tokens.get("total_tokens") or (
                     (tokens.get("prompt_tokens") or 0) + (tokens.get("completion_tokens") or 0)
                 )
+                kd["prompt_tokens"] = kd.get("prompt_tokens", 0) + (tokens.get("prompt_tokens") or 0)
+                kd["completion_tokens"] = kd.get("completion_tokens", 0) + (tokens.get("completion_tokens") or 0)
+                kd["requests_with_tokens"] = kd.get("requests_with_tokens", 0) + 1
             if cost_usd:
                 kd["cost_usd"] += cost_usd
 
@@ -166,11 +174,15 @@ class RequestMetrics:
                 },
                 "by_key": {
                     str(k): {
-                        "name": v["name"],
+                        "name": v.get("name", ""),
+                        "provider": v.get("provider", ""),
                         "requests": v["requests"],
                         "success": v["success"],
                         "failures": v["failures"],
                         "total_tokens": v["total_tokens"],
+                        "prompt_tokens": v.get("prompt_tokens", 0),
+                        "completion_tokens": v.get("completion_tokens", 0),
+                        "requests_with_tokens": v.get("requests_with_tokens", 0),
                         "cost_usd": round(v["cost_usd"], 6),
                     }
                     for k, v in self.by_key.items()

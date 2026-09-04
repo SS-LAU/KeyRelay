@@ -857,21 +857,29 @@ def api_health(_ctx=Depends(_require_scope("health:read"))):
 
 
 @app.get("/api/metrics")
-def api_metrics(_ctx=Depends(_require_scope("metrics:read"))):
+def api_metrics(request: Request, _ctx=Depends(_require_scope("metrics:read"))):
     # C1 Metrics snapshot（observability / dashboard data source）
     snap = engine.proxy_metrics()
     # Phase 2C-2：附 budget 狀態
     snap["budget"] = _budget.tracker.state()
+    # #3d viewer owner-scoping：只見自己 key 嘅 metrics
+    if request.state.role == "viewer":
+        owned = db.owned_cred_ids(request.state.uid, False)
+        snap = _scope_metrics_snapshot(snap, owned)
+        snap["budget"] = _scope_budget_states(snap["budget"], owned)
     return snap
 
 
 @app.get("/api/budget")
-def api_budget(_ctx=Depends(_require_scope("budget:read"))):
+def api_budget(request: Request, _ctx=Depends(_require_scope("budget:read"))):
     # 合併 key 名（POOL）畀前端顯示
     name_by_id = {k.id: k.name for k in engine.POOL.get_all_keys()}
     state = _budget.tracker.state()
     for s in state:
         s["key_name"] = name_by_id.get(s["key_id"], f"key#{s['key_id']}")
+    # #3d viewer owner-scoping：只見自己 key 嘅 budget
+    if request.state.role == "viewer":
+        state = _scope_budget_states(state, db.owned_cred_ids(request.state.uid, False))
     return {"budgets": state}
 
 
@@ -897,19 +905,23 @@ def api_balances(
     _ctx=Depends(_require_scope("metrics:read")),
 ):
     """返回每 key 每模型嘅 rate limit 餘額，支援 provider/tier 篩選 + 分頁。"""
+    owner_ids = list(db.owned_cred_ids(request.state.uid, False)) if request.state.role == "viewer" else None
     result = db.get_balances(
         provider_filter=provider,
         tier_filter=tier,
         page=page,
         per_page=per_page,
+        owner_ids=owner_ids,
     )
     # 附上 credential 基本資訊（name, key_hint）用於前端卡片展示
     return result
 
 
 @app.get("/api/balances/by-key/{key_id}")
-def api_balance_by_key(key_id: int, _ctx=Depends(_require_scope("metrics:read"))):
-    """取某個 credential 全部模型餘額（帳戶卡片用）。"""
+def api_balance_by_key(key_id: int, request: Request, _ctx=Depends(_require_scope("metrics:read"))):
+    """取某個 credential 全部模型餘額（帳戶卡片用）。#3d viewer 需 owns 該 key。"""
+    if request.state.role == "viewer" and not _owns(key_id, request.state.uid, request.state.role):
+        raise HTTPException(status_code=403, detail="無權讀取此 key 嘅餘額")
     return db.get_balances_by_key(key_id)
 
 
@@ -922,6 +934,53 @@ def _owns(cid: int, uid: int, role: str) -> bool:
     if not row:
         return False
     return row["owner_id"] == uid
+
+
+def _scope_metrics_snapshot(snap: dict, owned_ids: set) -> dict:
+    """Viewer-only：只留 owned key 嘅 metrics，重計聚合。latency_ms 保留全局（低敏感度）。"""
+    owned_str = {str(i) for i in owned_ids}
+    scoped = {k: v for k, v in snap.get("by_key", {}).items() if k in owned_str}
+    total_requests = sum(v.get("requests", 0) for v in scoped.values())
+    success_count = sum(v.get("success", 0) for v in scoped.values())
+    failure_count = sum(v.get("failures", 0) for v in scoped.values())
+    total_tokens = sum(v.get("total_tokens", 0) for v in scoped.values())
+    prompt_tokens = sum(v.get("prompt_tokens", 0) for v in scoped.values())
+    completion_tokens = sum(v.get("completion_tokens", 0) for v in scoped.values())
+    requests_with_tokens = sum(v.get("requests_with_tokens", 0) for v in scoped.values())
+    cost_usd = round(sum(v.get("cost_usd", 0) for v in scoped.values()), 6)
+    by_provider: dict = {}
+    for v in scoped.values():
+        prov = v.get("provider", "")
+        if not prov:
+            continue
+        b = by_provider.setdefault(prov, {"requests": 0, "success": 0, "failures": 0,
+                                           "total_tokens": 0, "cost_usd": 0.0})
+        b["requests"] += v.get("requests", 0)
+        b["success"] += v.get("success", 0)
+        b["failures"] += v.get("failures", 0)
+        b["total_tokens"] += v.get("total_tokens", 0)
+        b["cost_usd"] += v.get("cost_usd", 0)
+    by_provider = {p: {**b, "cost_usd": round(b["cost_usd"], 6)} for p, b in by_provider.items()}
+    snap["total_requests"] = total_requests
+    snap["success_count"] = success_count
+    snap["failure_count"] = failure_count
+    snap["success_rate"] = round(success_count / total_requests, 4) if total_requests else 0.0
+    snap["tokens"] = {
+        "prompt": prompt_tokens,
+        "completion": completion_tokens,
+        "total": total_tokens,
+        "requests_with_tokens": requests_with_tokens,
+    }
+    snap["cost_usd"] = cost_usd
+    snap["by_key"] = scoped
+    snap["by_provider"] = by_provider
+    return snap
+
+
+def _scope_budget_states(states: list, owned_ids: set) -> list:
+    """Viewer-only：只留 owned key 嘅 budget。"""
+    owned = set(owned_ids)
+    return [s for s in states if s.get("key_id") in owned]
 
 
 @app.get("/api/vault")
@@ -1577,16 +1636,18 @@ def api_metrics_snapshot(_ctx=Depends(_require_scope("metrics:write"))):
 
 @app.get("/api/metrics/history")
 def api_metrics_history(
+    request: Request,
     window: str = "7d",
     granularity: str = "daily",
     dek: bytes = Depends(_auth),
 ):
-    """Return persisted metrics history rows (metrics_snapshots table)."""
+    """Return persisted metrics history rows (metrics_snapshots table). #3d viewer 按 owner 過濾。"""
     if granularity not in ("hourly", "daily"):
         raise HTTPException(400, "granularity 要用 hourly 或 daily")
     if window not in ("24h", "7d", "30d"):
         raise HTTPException(400, "window 要用 24h / 7d / 30d")
-    return db.get_metrics_history(window=window, granularity=granularity)
+    owner_ids = list(db.owned_cred_ids(request.state.uid, False)) if request.state.role == "viewer" else None
+    return db.get_metrics_history(window=window, granularity=granularity, owner_ids=owner_ids)
 
 
 class NoCacheStaticFiles(StaticFiles):

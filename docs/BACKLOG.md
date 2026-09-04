@@ -24,7 +24,7 @@
 ### B5 · Gateway 三態 / 到期分桶 / viewer 縮範圍
 - `DASHBOARD_DESIGN_SPEC.md` #2（degraded 三態）、#4（到期 7d/30d/expired 分桶）、#7（viewer role 縮範圍）仍未做。
 
-### #3d · viewer owner-scoping 後端授權（/api/metrics 等）  ← #7 後端半（前端已 done）
+### #3d · viewer owner-scoping 後端授權（/api/metrics 等）  ← #7 後端半（前端已 done）  ✅ 已實作
 - **證據**（對真碼）：
   - `server/main.py:859` `/api/metrics` → `engine.proxy_metrics()` → `metrics.snapshot()`，返全 pool 聚合；`by_key` 按 key_id 分但**無 owner 過濾**。
   - `server/main.py:868` `/api/budget` → `_budget.tracker.state()` 全局。
@@ -42,6 +42,7 @@
   5. `/api/metrics/history`：`get_metrics_history()` 加 `owner_ids` 參數，每行 parse `by_key_json` 後 filter + 重計 row 總數。
 - **相依**：#7 前端（done）。等價於把 #7 嘅授權落到後端。
 - **驗收**：viewer token → `/api/metrics` 嘅 `by_key` 只含自己 key、`/api/budget` 只自己、`/api/alances/by-key/<他人>` 被拒；admin token → 不變（全量）。補 pytest（server/tests）模擬 viewer vs admin。
+- **狀態**：✅ 已實作（`server/main.py` · `server/db.py` · `server/proxy/metrics.py`）+ 5 個 pytest 全過（`tests/test_viewer_scoping.py`）；viewer 只見自己 key，admin/service 唔受影響。implement 筆記：metrics `by_key` 加 per-key `provider/prompt/completion/requests_with_tokens`（`.get` 兼容 running-server 舊 key）；history `by_key` 係 list 格式（`[{"key":...}]`）過濾。
 
 ---
 
@@ -61,5 +62,5 @@
 ## 開放問題（待拍板）
 - price-compare 頁 UI 範圍（input 形式 / 結果表）
 - WebDAV 備份是否做
-- viewer 縮範圍：前端 #7 已落實；後端 owner-scoping 見 **#3d**（待做）
+- viewer 縮範圍：前端 #7 ✅ + 後端 owner-scoping #3d ✅ 均已落實。
 - 三份策略文歸檔方式

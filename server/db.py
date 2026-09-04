@@ -623,7 +623,7 @@ def prune_snapshots(max_hourly_days: int = 7, max_daily_days: int = 90) -> int:
         return h + d
 
 
-def get_metrics_history(window: str = "7d", granularity: str = "daily"):
+def get_metrics_history(window: str = "7d", granularity: str = "daily", owner_ids: list = None):
     """Return historical metrics rows from metrics_snapshots.
 
     Args:
@@ -654,21 +654,52 @@ def get_metrics_history(window: str = "7d", granularity: str = "daily"):
                ORDER BY ts ASC""",
             (since_iso, granularity),
         ).fetchall()
+    owned_str = {str(i) for i in owner_ids} if owner_ids else None
     data = []
     for r in rows:
+        by_key = __import__("json").loads(r["by_key_json"])        # list of {"key":..., ...}
+        by_provider = __import__("json").loads(r["by_provider_json"])  # list of {"provider":..., ...}
+        if owned_str is not None:
+            # #3d viewer owner-scoping：只留 owned key，重計聚合（by_key/by_provider 係 list 格式）
+            scoped = [item for item in by_key if item.get("key") in owned_str]
+            total_requests = sum(item.get("requests", 0) for item in scoped)
+            success_count = sum(item.get("success", 0) for item in scoped)
+            failure_count = sum(item.get("failures", 0) for item in scoped)
+            tokens_total = sum(item.get("total_tokens", 0) for item in scoped)
+            cost_usd = round(sum(item.get("cost_usd", 0) for item in scoped), 6)
+            bp: dict = {}
+            for item in scoped:
+                prov = item.get("provider", "")
+                if not prov:
+                    continue
+                b = bp.setdefault(prov, {"requests": 0, "success": 0, "failures": 0,
+                                         "total_tokens": 0, "cost_usd": 0.0})
+                b["requests"] += item.get("requests", 0)
+                b["success"] += item.get("success", 0)
+                b["failures"] += item.get("failures", 0)
+                b["total_tokens"] += item.get("total_tokens", 0)
+                b["cost_usd"] += item.get("cost_usd", 0)
+            by_provider = [{"provider": p, **b, "cost_usd": round(b["cost_usd"], 6)} for p, b in bp.items()]
+        else:
+            scoped = by_key
+            total_requests = r["total_requests"]
+            success_count = r["success_count"]
+            failure_count = r["failure_count"]
+            tokens_total = r["tokens_total"]
+            cost_usd = round(r["cost_usd"], 6)
         data.append({
             "bucket": r["bucket"],
             "ts": r["ts"],
-            "total_requests": r["total_requests"],
-            "success_count": r["success_count"],
-            "failure_count": r["failure_count"],
-            "tokens_total": r["tokens_total"],
-            "cost_usd": round(r["cost_usd"], 6),
+            "total_requests": total_requests,
+            "success_count": success_count,
+            "failure_count": failure_count,
+            "tokens_total": tokens_total,
+            "cost_usd": cost_usd,
             "latency_avg_ms": round(r["latency_avg_ms"], 2),
             "latency_p50": round(r["latency_p50"], 2),
             "latency_p95": round(r["latency_p95"], 2),
-            "by_key": __import__("json").loads(r["by_key_json"]),
-            "by_provider": __import__("json").loads(r["by_provider_json"]),
+            "by_key": scoped,
+            "by_provider": by_provider,
         })
     return {"window": window, "granularity": granularity, "since_iso": since_iso, "data": data}
 
@@ -717,10 +748,12 @@ def upsert_balance(key_id: int, model: str, provider: str = "",
 
 
 def get_balances(provider_filter: str = "", tier_filter: str = "",
-                 page: int = 1, per_page: int = 10) -> dict:
-    """查詢餘額列表，支援 provider/tier 篩選 + 分頁。
+                 page: int = 1, per_page: int = 10, owner_ids: list = None) -> dict:
+    """查詢餘額列表，支援 provider/tier 篩選 + 分頁 + owner 過濾（viewer 用）。
     Returns dict: total, page, per_page, data: [ {key_id, model, provider, ...}, ... ]
     """
+    if owner_ids is not None and len(owner_ids) == 0:
+        return {"total": 0, "page": page, "per_page": per_page, "data": []}
     where_parts = []
     params = []
     if provider_filter:
@@ -729,6 +762,10 @@ def get_balances(provider_filter: str = "", tier_filter: str = "",
     if tier_filter:
         where_parts.append("tier=?")
         params.append(tier_filter)
+    if owner_ids:
+        ph = ",".join("?" * len(owner_ids))
+        where_parts.append(f"key_id IN ({ph})")
+        params.extend(owner_ids)
     where_sql = (" WHERE " + " AND ".join(where_parts)) if where_parts else ""
     with _conn() as c:
         total = c.execute(f"SELECT COUNT(*) FROM key_balances{where_sql}", params).fetchone()[0]
@@ -939,6 +976,18 @@ def list_creds(dek: bytes, q: str = "", viewer_id: int = None, is_admin: bool = 
         if match:
             out.append(d)
     return out
+
+
+def owned_cred_ids(uid: int, is_admin: bool) -> set:
+    """返 (uid, role) 可見嘅 credential id 集合。admin=全部；viewer=自己 + owner_id IS NULL。"""
+    with _conn() as c:
+        if is_admin:
+            rows = c.execute("SELECT id FROM credentials").fetchall()
+        else:
+            rows = c.execute(
+                "SELECT id FROM credentials WHERE owner_id=? OR owner_id IS NULL", (uid,)
+            ).fetchall()
+    return {r["id"] for r in rows}
 
 
 def get_secret(dek: bytes, cred_id: int) -> str:
