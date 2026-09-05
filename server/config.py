@@ -86,3 +86,25 @@ NOTIFY_ENABLED = os.environ.get("KEYRELAY_NOTIFY_ENABLED", "1") != "0"
 NOTIFY_WEBHOOK = os.environ.get("KEYRELAY_NOTIFY_WEBHOOK", "")
 NOTIFY_EMAIL = os.environ.get("KEYRELAY_NOTIFY_EMAIL", "")
 NOTIFY_CHANNELS = os.environ.get("KEYRELAY_NOTIFY_CHANNELS", "webhook")
+
+# B4 · WebDAV 加密備份（默認關、用家自配；PRD：唔做雲端同步，要用家自己配）
+#   WEBDAV_BACKUP_ENABLED    → 總開關，默認 0（關）
+#   WEBDAV_URL/USERNAME/PASSWORD → 用家自己嘅 WebDAV 伺服器（例如 Nextcloud / Synology）
+#   BACKUP_PASSPHRASE        → **必須**：第二層加密嘅 passphrase
+#   WEBDAV_BACKUP_SCHEDULED  → 定時自動備份（默認 0；要配 ENABLED=1 先有效）
+#   WEBDAV_KEEP              → 遠端保留幾多份舊備份（0 = 唔清理）
+#
+# 安全底線：export_backup() 內含 enc_dek + salt，若無第二層加密，
+# 放落第三方 WebDAV 等於將「加密資料 + 解鎖材料」一併交畀人。
+# 所以：**冇 passphrase 一律拒絕上傳**，寧可唔備份都唔上傳未加密快照。
+WEBDAV_BACKUP_ENABLED = os.environ.get("KEYRELAY_WEBDAV_BACKUP_ENABLED", "0") != "0"
+WEBDAV_URL = os.environ.get("KEYRELAY_WEBDAV_URL", "")
+WEBDAV_USERNAME = os.environ.get("KEYRELAY_WEBDAV_USERNAME", "")
+WEBDAV_PASSWORD = os.environ.get("KEYRELAY_WEBDAV_PASSWORD", "")
+WEBDAV_REMOTE_DIR = os.environ.get("KEYRELAY_WEBDAV_REMOTE_DIR", "keyrelay-backups")
+BACKUP_PASSPHRASE = os.environ.get("KEYRELAY_BACKUP_PASSPHRASE", "")
+WEBDAV_BACKUP_SCHEDULED = os.environ.get("KEYRELAY_WEBDAV_BACKUP_SCHEDULED", "0") != "0"
+WEBDAV_BACKUP_INTERVAL = float(os.environ.get("KEYRELAY_WEBDAV_BACKUP_INTERVAL", "86400"))
+WEBDAV_KEEP = int(os.environ.get("KEYRELAY_WEBDAV_KEEP", "14"))
+# WebDAV TLS 驗證：跟上游同一個 flag（SECURITY.md T7），測試環境先好關
+WEBDAV_VERIFY_TLS = os.environ.get("KEYRELAY_WEBDAV_VERIFY_TLS", "1") != "0"

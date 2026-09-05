@@ -27,6 +27,7 @@ from .proxy.keypool import SelectionPolicy
 from .proxy import budget as _budget
 from . import crypto
 from . import configgen
+from . import backup as _backup
 from . import jwt as _jwt
 
 db.init_db()
@@ -46,11 +47,12 @@ _agent_scan_task = None
 _last_agent_scan = 0.0
 _checkin_task = None
 _notify_task = None
+_webdav_backup_task = None    # B4 WebDAV 加密備份（要 WEBDAV_BACKUP_SCHEDULED=1 先開）
 
 
 @asynccontextmanager
 async def lifespan(app: "FastAPI"):
-    global _health_task, _agent_scan_task, _metric_snapshot_task
+    global _health_task, _agent_scan_task, _metric_snapshot_task, _webdav_backup_task
     # Auto-unseal：嘗試從 macOS Keychain 讀取 KEK 自動解鎖（重啟免密碼）
     if db.is_setup():
         _auto_dek = db.auto_unlock()
@@ -64,10 +66,13 @@ async def lifespan(app: "FastAPI"):
         _agent_scan_task = asyncio.create_task(_agent_scan_loop())
     if config.METRIC_SNAPSHOT_ENABLED:
         _metric_snapshot_task = asyncio.create_task(_metric_snapshot_loop())
+    # B4：定時 WebDAV 加密備份（默認關；要 ENABLED=1 + SCHEDULED=1）
+    if config.WEBDAV_BACKUP_SCHEDULED:
+        _webdav_backup_task = asyncio.create_task(_backup.backup_loop())
     try:
         yield
     finally:
-        for t in (_health_task, _agent_scan_task, _metric_snapshot_task):
+        for t in (_health_task, _agent_scan_task, _metric_snapshot_task, _webdav_backup_task):
             if t is not None:
                 t.cancel()
                 try:
@@ -76,6 +81,7 @@ async def lifespan(app: "FastAPI"):
                     pass
         _health_task = None
         _agent_scan_task = None
+        _webdav_backup_task = None
 
 
 async def _health_check_loop() -> None:
@@ -1403,6 +1409,48 @@ def api_backup(dek: bytes = Depends(_auth)):
 def api_backup_import(payload: dict, dek: bytes = Depends(_auth)):
     db.import_backup(payload)
     return {"ok": True}
+
+
+# ---------------- B4 · WebDAV 加密備份（默認關、用家自配）----------------
+# 全部 admin + 人類專用（_require_admin）：備份含 enc_dek，絕對唔可以畀 viewer / service token 掂。
+@app.get("/api/backup/webdav/status")
+def api_webdav_backup_status(_admin=Depends(_require_admin)):
+    """設定狀態。只返元數據——**唔會**洩漏 password / passphrase / 任何密文。"""
+    return _backup.config_status()
+
+
+class WebdavRestoreReq(BaseModel):
+    name: str
+    confirm: bool = False
+    passphrase: Optional[str] = None      # 缺省用 KEYRELAY_BACKUP_PASSPHRASE
+
+
+@app.post("/api/backup/webdav/run")
+def api_webdav_backup_run(_admin=Depends(_require_admin)):
+    """手動觸發一次加密備份：export → encrypt(AES-256-GCM) → upload → prune 舊檔。"""
+    try:
+        return _backup.run_backup()
+    except _backup.BackupError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/api/backup/webdav/list")
+def api_webdav_backup_list(_admin=Depends(_require_admin)):
+    """列出遠端 .krb 備份（PROPFIND）。"""
+    try:
+        return {"backups": _backup.list_remote()}
+    except _backup.BackupError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/backup/webdav/restore")
+def api_webdav_backup_restore(req: WebdavRestoreReq, _admin=Depends(_require_admin)):
+    """由遠端備份還原。**會清空現有全部憑證**並以備份覆蓋，所以必須 confirm=true。"""
+    try:
+        return _backup.restore_from_remote(req.name, passphrase=req.passphrase,
+                                           confirm=req.confirm)
+    except _backup.BackupError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 # ---------------- Agent Management（PRD §3 1.8 IDE 連接狀態）----------------

@@ -18,9 +18,14 @@
 ---
 
 ## P1 — 規格 polish（非阻斷）
-### B1 · 預算 gauge 型態
-- **證據**：`DASHBOARD_DESIGN_SPEC.md` #9 要「budget gauge」；而家 dashboard 有「額度監控」table 接 `/api/budget`（`renderBudget` 已做）。功能已接，只係係 table + 用量 bar，唔係 arc gauge。
-- **決定**：若 spec 要 gauge 視覺就列 polish；否則可當 done。
+### B1 · 預算 gauge 型態  ✅ 已實作（原描述過時）
+- **證據**：`DASHBOARD_DESIGN_SPEC.md` #9 要「budget gauge」。
+- **核對結果（2026-09-05）**：原句「只係 table + 用量 bar，唔係 arc gauge」係**過時**——
+  - `renderBudgetArc(pct,color)`（`static/index.html:2183`）係真 SVG arc gauge：`stroke-dasharray` + `stroke-dashoffset` + `transform="rotate(-90)"` + 中間 % 文字。
+  - 已喺 `renderBudget()` 每一列用上（`:2214`：bar + `%` + arc gauge 並排）。
+  - `renderBudget()` 喺 `load()` 嘅 DEMO（`:2947`）同 live（`:2981`）分支都有 call。
+  - 色階：超額 `--danger` / ≥80% `--key` / 正常 `--signal`（`:2204-2206`）；空狀態（`:2198`）齊。
+- **狀態**：✅ 當 done。
 ### B5 · Gateway 三態 / 到期分桶 / viewer 縮範圍  ✅ 已實作（今輪補完 #2 per-provider readiness）
 - **核對結果（對真碼，2026-09-05）**：呢條 ticket 原本寫「三樣都未做」，實為**過時**——
   - **#4 到期分桶：早已完成**。`bucketExpiry()`（`static/index.html:2103`）分 expired(<0d) / 7d(≤7) / 30d(≤30) / ok；`expCell()`（`:2113`）按桶上三級色階（`--danger` / `--warn` / `--key`）；`buildTriage()`（`:1521-1526`）按桶計數並產生 triage 項（expired/7d = high、30d = med）。
@@ -72,7 +77,20 @@
 ---
 
 ## P2 — 新功能
-### B4 · WebDAV 加密備份（未做，默認關、用家自配）
+### B4 · WebDAV 加密備份  ✅ 已實作（默認關、用家自配）
+- **原狀態**：未做（PRD：唔做雲端同步，備份由用家自配 WebDAV）。
+- **威脅模型（設計前提）**：`db.export_backup()` 內含 `enc_dek` + `dek_nonce` + `salt`——即「加密資料 + 解鎖材料」成套。
+  直接放第三方 WebDAV（Nextcloud / Synology / 公有雲）＝對方攞到 master password 就解到全部憑證。
+  所以要**第二層加密**：獨立 passphrase → Argon2id → AES-256-GCM；**冇 passphrase 一律拒絕上傳**（寧可唔備份，都唔上傳未加密快照）。
+- **做咗**：
+  - `server/backup.py`（新）：加密容器 `{v,app,alg,kdf,kdf_params,salt,nonce,ct,created_at}`（`.krb`）+ WebDAV 傳輸（MKCOL / PUT / PROPFIND / GET / DELETE，用 httpx）+ `run_backup()` / `restore_from_remote()` / `_prune()`（保留最新 N 份）+ `backup_loop()` 排程。
+  - `server/config.py`：`KEYRELAY_WEBDAV_BACKUP_ENABLED`（默認 0）/ `_URL` / `_USERNAME` / `_PASSWORD` / `_REMOTE_DIR` / `KEYRELAY_BACKUP_PASSPHRASE` / `KEYRELAY_WEBDAV_BACKUP_SCHEDULED`（默認 0）/ `_INTERVAL` / `KEYRELAY_WEBDAV_KEEP` / `_VERIFY_TLS`。
+  - `server/main.py`：4 個 **admin-only** 端點 `GET /api/backup/webdav/status`、`POST /api/backup/webdav/run`、`GET /api/backup/webdav/list`、`POST /api/backup/webdav/restore`（**要 `confirm:true`**，因還原會清空全部憑證）；lifespan 排程（要 SCHEDULED=1）。
+  - 重用 `crypto.derive_kek` / `aead_encrypt` / `aead_decrypt`，冇重新發明加密。
+- **安全取捨**：備份含 enc_dek → 全部端點用 `_require_admin`（viewer / service token → 403）；status 只返 `has_passphrase` 之類布林，url 淨留 origin，絕唔漏 password / passphrase。
+- **測試**：`tests/test_webdav_backup.py`（30 個）——加解密 round-trip、錯 passphrase、密文被改（GCM 認證失敗）、無 passphrase 拒絕、**容器唔洩漏明文 secret/nonce/憑證名**、status 唔漏密、MKCOL+PUT、PROPFIND 只收 `.krb` 且新嘅行先、path traversal 擋、prune 留最新 N、還原要 confirm、admin-only 授權、end-to-end「備份→清空→還原」。
+- **【假設-需驗證】**：跟 `NOTIFY_*` 一樣做 **env 自配、未做 UI**（設定頁冇 WebDAV 卡片）。若要設定頁 UI（輸入 url/user/pass/passphrase 並加密存 `vault_meta`），要另開 ticket。
+- **狀態**：✅ 已實作（默認關；要用家自己設 env 先生效）。
 ### B6 · Agent 自動掃描排程成熟度（Phase 2 部分）
 
 ---
@@ -86,6 +104,6 @@
 
 ## 開放問題（待拍板）
 - price-compare 頁 UI 範圍（input 形式 / 結果表）
-- WebDAV 備份是否做
+- WebDAV 備份：✅ 已做（B4，默認關、env 自配、第二層 AES-256-GCM 加密）。**設定頁 UI 未做**——見 B4【假設-需驗證】，要嘅話另開 ticket。
 - viewer 縮範圍：前端 #7 ✅ + 後端 owner-scoping #3d ✅ 均已落實。
 - 三份策略文歸檔方式
