@@ -821,10 +821,60 @@ def api_dashboard(_ctx=Depends(_require_scope("dashboard:read"))):
     return {"total": db.stats_total(), "expiring": db.stats_expiring(30)}
 
 
+def _gateway_state(proxy_ready: bool, hs: list) -> str:
+    """B5 #2 Gateway 三態（後端做 source of truth，前端 fallback 同一套定義）。
+
+    down        → proxy 未就緒（vault locked / pool 空 / 無 proxy token）
+    degraded    → proxy 就緒但有 key 非 healthy（部分降級仍服務）
+    operational → proxy 就緒且全部 key healthy
+    """
+    if not proxy_ready:
+        return "down"
+    if any(k.get("health") != "healthy" for k in hs or []):
+        return "degraded"
+    return "operational"
+
+
+def _provider_readiness(hs: list) -> list:
+    """B5 #2 per-provider readiness：每個 provider 獨立三態。
+
+    同一套 state 定義（同 gateway）：
+      down        → 冇任何 healthy key（呢個 provider 服務唔到）
+      degraded    → 有 healthy 但亦有非 healthy（部分降級仍服務）
+      operational → 全部 key healthy
+    排序：最嚴重行先（down → degraded → operational），再按 provider 名。
+    """
+    acc: dict = {}
+    for k in hs or []:
+        p = k.get("provider") or "unknown"
+        e = acc.setdefault(p, {"provider": p, "total": 0, "healthy": 0,
+                               "levels": {}, "unhealthy": []})
+        e["total"] += 1
+        h = k.get("health") or "unknown"
+        e["levels"][h] = e["levels"].get(h, 0) + 1
+        if h == "healthy":
+            e["healthy"] += 1
+        else:
+            e["unhealthy"].append(k.get("name") or k.get("key_id"))
+    out = []
+    for e in acc.values():
+        if e["healthy"] == 0:
+            e["state"] = "down"
+        elif e["healthy"] < e["total"]:
+            e["state"] = "degraded"
+        else:
+            e["state"] = "operational"
+        out.append(e)
+    _SEV = {"down": 0, "degraded": 1, "operational": 2}
+    out.sort(key=lambda x: (_SEV[x["state"]], x["provider"]))
+    return out
+
+
 @app.get("/api/health")
 def api_health(_ctx=Depends(_require_scope("health:read"))):
     # B3 Health snapshot（observability / E2E 觀察）。內部態用 HealthState enum，唔用 emoji。
     # Phase 5：加入 check-in 狀態
+    # B5 #2：Gateway 三態 + per-provider readiness
     hs = engine.POOL.health_summary()
     result = {
         "proxy_ready": engine.proxy_ready(),
@@ -834,6 +884,8 @@ def api_health(_ctx=Depends(_require_scope("health:read"))):
         "scheduler_running": bool(_health_task and not _health_task.done()),
         "last_agent_scan": _last_agent_scan,
         "agent_scanner_running": bool(_agent_scan_task and not _agent_scan_task.done()),
+        "gateway_state": _gateway_state(engine.proxy_ready(), hs),
+        "providers": _provider_readiness(hs),
     }
     # 加入每個 key 的 check-in 統計（若 CHECKIN_ENABLED 開啟）
     if config.CHECKIN_ENABLED:

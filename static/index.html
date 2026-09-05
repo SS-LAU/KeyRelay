@@ -290,6 +290,20 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,[t
 .kpi.degraded{border-color:var(--warn);background:var(--warn-dim)}
 .kpi.degraded .k-dot{background:var(--warn)} .kpi.degraded .k-val{color:var(--warn)}
 .kpi.info .k-dot{background:var(--unknown)}
+/* B5 #2 per-provider readiness strip */
+.prov-strip{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 14px}
+.prov-strip[hidden]{display:none}
+.prov-lbl{font:600 11.5px var(--font-mono);letter-spacing:.5px;color:var(--txt-3);text-transform:uppercase}
+.prov-chips{display:flex;gap:8px;flex-wrap:wrap}
+.prov-chip{display:inline-flex;align-items:center;gap:6px;font:500 12px var(--font-sans);padding:3px 10px;border-radius:99px;border:1px solid var(--line);background:var(--panel-2);color:var(--txt-2)}
+.prov-chip b{font:600 12px var(--font-mono)}
+.prov-chip .pc-dot{width:8px;height:8px;border-radius:99px;flex:none}
+.prov-chip.operational{border-color:var(--ok);color:var(--ok)}
+.prov-chip.operational .pc-dot{background:var(--ok)}
+.prov-chip.degraded{border-color:var(--warn);color:var(--warn)}
+.prov-chip.degraded .pc-dot{background:var(--warn)}
+.prov-chip.down{border-color:var(--danger);color:var(--danger)}
+.prov-chip.down .pc-dot{background:var(--danger)}
 
 /* ===== Triage L1 警告卡（最強視覺焦點）===== */
 .triage.l1{background:var(--danger-dim);border-color:var(--danger)}
@@ -772,6 +786,12 @@ tr.flash td{animation:flash 1.6s ease}
           <div class="kpi info" id="kpi-sec" data-page-node-id="BY6a8d4VHfFkOxRqKWxi10"><div class="k-top" data-page-node-id="BBHlkHv1MNBAbCDIchMwH1"><span class="k-dot" data-page-node-id="YT3lGgj2ugTQ6bd6QkjkoD"></span>需注意額度</div><div class="k-val" id="kpi-sec-val" data-page-node-id="Zj9djOwj7dqysmlJZhYm71">—</div><div class="k-sub" id="kpi-sec-sub" data-page-node-id="CYkjmknpl1foeBt02nibCu">模型餘量 &lt; 20%</div></div>
         </div>
 
+        <!-- B5 #2 per-provider readiness -->
+        <div class="prov-strip" id="prov-strip" hidden>
+          <span class="prov-lbl" data-i18n="provReadiness">供應商就緒度</span>
+          <span class="prov-chips" id="prov-chips"></span>
+        </div>
+
         <!-- 需要處理 -->
         <div class="shead" data-page-node-id="b8BKC3bnMsI2rjGt86Am6Z">
           <h2 data-i18n="dashHNeeds" data-page-node-id="mI1fKBBshft8LObOiclFEM">需要處理</h2>
@@ -1118,6 +1138,7 @@ const I18N = {
     vaultTitle:'憑證庫', vaultCrumb:'API Key 管理 · 掃描與監控',
     agentsTitle:'代理管理', agentsCrumb:'AI Agent 註冊與連接',
     gwOk:'GATEWAY 運作中', gwFail:'GATEWAY 離線',
+    provReadiness:'供應商就緒度', provOp:'運作中', provDeg:'部分降級', provDown:'已中斷',
     regKeys:'已註冊', keys:'keys', lastSync:'上次同步',
     triageCount:'項 需處理', triageHint:'新增 Key 可即測試（證明 HTTP 200）',
     modalNewKey:'新增 Key', modalEditKey:'編輯 Key',
@@ -1209,6 +1230,7 @@ const I18N = {
     vaultTitle:'Credential Vault', vaultCrumb:'API Key Management · Scan & Monitor',
     agentsTitle:'Agent Management', agentsCrumb:'AI Agent Registry & Connect',
     gwOk:'GATEWAY ONLINE', gwFail:'GATEWAY OFFLINE',
+    provReadiness:'Provider readiness', provOp:'operational', provDeg:'degraded', provDown:'down',
     regKeys:'Registered', keys:'keys', lastSync:'Last Sync',
     triageCount:'items need attention', triageHint:'Add a key to test validity (HTTP 200)',
     modalNewKey:'Add Key', modalEditKey:'Edit Key',
@@ -1499,7 +1521,8 @@ function ago(){const d=new Date();return d.toLocaleTimeString('zh-TW',{hour:'2-d
 function renderGateway(h){
   const ready = h.proxy_ready;
   const degraded = ready && h.keys.some(k=>_normHealth(k.health)!=='HEALTHY');
-  const state = !ready ? 'down' : (degraded ? 'degraded' : 'operational');
+  // B5 #2：後端 /api/health 已計 gateway_state（source of truth）；DEMO / 舊後端 fallback 本地計
+  const state = h.gateway_state || (!ready ? 'down' : (degraded ? 'degraded' : 'operational'));
   // KPI: Gateway 狀態（三態：operational / degraded / down）
   const gw = $('#kpi-gw');
   $('#kpi-gw-val').textContent = !ready ? '已鎖定' : (degraded ? '部分降級' : '運作中');
@@ -1513,6 +1536,42 @@ function renderGateway(h){
   $('#kpi-keys-sub').textContent = provs.length ? provs.join(' · ') : '—';
   // 版本
   const ver = $('#dh-ver'); if(ver) ver.textContent = 'v' + (window.APP_VERSION||'2.1.0');
+  // B5 #2 per-provider readiness
+  renderProviders(h);
+}
+
+/* ---------- 渲染：per-provider readiness（B5 #2） ---------- */
+const PROV_SEV = {down:0, degraded:1, operational:2};
+function provReadiness(h){
+  // 後端 /api/health 已計；DEMO / 舊後端 fallback 本地計（邏輯同一套三態定義）
+  if(Array.isArray(h.providers) && h.providers.length) return h.providers;
+  const acc={};
+  (h.keys||[]).forEach(k=>{
+    const p=k.provider||'unknown';
+    const e=acc[p]||(acc[p]={provider:p,total:0,healthy:0,unhealthy:[]});
+    e.total++;
+    if(_normHealth(k.health).toLowerCase()==='healthy') e.healthy++;
+    else e.unhealthy.push(k.name||k.key_id);
+  });
+  return Object.values(acc).map(e=>{
+    e.state = e.healthy===0 ? 'down' : (e.healthy<e.total ? 'degraded' : 'operational');
+    return e;
+  }).sort((a,b)=>(PROV_SEV[a.state]-PROV_SEV[b.state]) || a.provider.localeCompare(b.provider));
+}
+function renderProviders(h){
+  const strip=$('#prov-strip'), box=$('#prov-chips');
+  if(!strip||!box) return;
+  const ps=provReadiness(h||{});
+  if(!ps.length){ strip.hidden=true; box.innerHTML=''; return; }
+  const lbl={operational:t('provOp'), degraded:t('provDeg'), down:t('provDown')};
+  box.innerHTML = ps.map(p=>{
+    const st=p.state||'operational';
+    const bad=(p.unhealthy||[]);
+    const why=bad.length?` · ${bad.join(', ')}`:'';
+    return `<span class="prov-chip ${st}" title="${esc(p.provider)} ${p.healthy}/${p.total} ${lbl[st]||st}${esc(why)}">`
+         + `<span class="pc-dot"></span>${esc(p.provider)} <b>${p.healthy}/${p.total}</b></span>`;
+  }).join('');
+  strip.hidden=false;
 }
 
 /* ---------- 渲染：需要處理（triage） ---------- */

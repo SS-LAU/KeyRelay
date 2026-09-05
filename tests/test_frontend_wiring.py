@@ -154,3 +154,28 @@ def test_html_declares_default_theme():
     html = _html()
     assert re.search(r'<html[^>]*data-theme="(github|daylight|cobalt)"', html), \
         "<html> 冇聲明預設 data-theme"
+
+
+# ---------------------------------------------------------------- B5 #2 per-provider readiness
+
+def test_provider_readiness_strip_exists_and_wired():
+    """B5 #2：per-provider readiness strip 容器要存在，且 inline JS 有 reference。"""
+    html, js = _html(), _inline_js(_html())
+    assert 'id="prov-strip"' in html, "冇 provider readiness strip 容器"
+    assert 'id="prov-chips"' in html, "冇 prov-chips 容器"
+    assert "#prov-strip" in js, "prov-strip 冇喺 JS 入面 reference"
+    assert "#prov-chips" in js, "prov-chips 冇喺 JS 入面 reference"
+
+
+@pytest.mark.parametrize("st", ("operational", "degraded", "down"))
+def test_provider_chip_states_styled(st):
+    """三個 provider 狀態都要有 CSS 定義，否則 chip 冇色階。"""
+    html = _html()
+    assert f".prov-chip.{st}" in html, f"冇 .prov-chip.{st} 嘅 CSS 定義"
+
+
+def test_frontend_consumes_backend_provider_readiness():
+    """前端要食後端 /api/health 嘅 providers / gateway_state（唔好淨係本地計）。"""
+    js = _inline_js(_html())
+    assert "h.providers" in js, "JS 冇讀後端 providers 欄位"
+    assert "h.gateway_state" in js, "JS 冇讀後端 gateway_state 欄位"

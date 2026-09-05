@@ -21,8 +21,18 @@
 ### B1 · 預算 gauge 型態
 - **證據**：`DASHBOARD_DESIGN_SPEC.md` #9 要「budget gauge」；而家 dashboard 有「額度監控」table 接 `/api/budget`（`renderBudget` 已做）。功能已接，只係係 table + 用量 bar，唔係 arc gauge。
 - **決定**：若 spec 要 gauge 視覺就列 polish；否則可當 done。
-### B5 · Gateway 三態 / 到期分桶 / viewer 縮範圍
-- `DASHBOARD_DESIGN_SPEC.md` #2（degraded 三態）、#4（到期 7d/30d/expired 分桶）、#7（viewer role 縮範圍）仍未做。
+### B5 · Gateway 三態 / 到期分桶 / viewer 縮範圍  ✅ 已實作（今輪補完 #2 per-provider readiness）
+- **核對結果（對真碼，2026-09-05）**：呢條 ticket 原本寫「三樣都未做」，實為**過時**——
+  - **#4 到期分桶：早已完成**。`bucketExpiry()`（`static/index.html:2103`）分 expired(<0d) / 7d(≤7) / 30d(≤30) / ok；`expCell()`（`:2113`）按桶上三級色階（`--danger` / `--warn` / `--key`）；`buildTriage()`（`:1521-1526`）按桶計數並產生 triage 項（expired/7d = high、30d = med）。
+  - **#2 三態主體：早已完成**。`renderGateway()` 計 `operational / degraded / down`；`.kpi.ok` / `.kpi.degraded` / `.kpi.alert` CSS（`:287-292`）有色階。
+  - **#7 viewer 縮範圍：由 #3d 完成**（後端 owner-scoping）。
+  - **真正 gap：#2 後半「+ per-provider readiness」**——grep `per-provider` / `prov-ready` 全篇 0 命中。
+- **今輪做咗（#2 per-provider readiness）**：
+  - 後端 `server/main.py`：`_gateway_state()`（三態，後端做 source of truth）+ `_provider_readiness()`（每 provider 獨立三態 + `levels` 分佈 + `unhealthy` 名單，最嚴重行先）；`/api/health` 新增 `gateway_state` + `providers` 兩欄。
+  - 前端 `static/index.html`：KPI 卡後加 `#prov-strip` / `#prov-chips` strip；`.prov-chip.operational|degraded|down` 三態 CSS；`provReadiness()` / `renderProviders()`（優先食後端 `providers`，DEMO / 舊後端 fallback 本地計同一套定義）；`renderGateway()` 優先食後端 `gateway_state`；i18n 加 `provReadiness/provOp/provDeg/provDown`（zh + en）。
+- **狀態定義（前後端同一套）**：`down` = proxy 未就緒（vault locked / pool 空 / 無 token）或 provider 無任何 healthy key；`degraded` = 有 healthy 亦有非 healthy；`operational` = 全部 healthy。
+- **測試**：`tests/test_gateway_readiness.py`（14 個：三態 unit + readiness unit + `/api/health` 整合）+ `tests/test_frontend_wiring.py` 加 5 個（strip wiring / 三態 CSS / 前端食後端欄位）。full suite **323 passed**。
+- **踩坑筆記**：TestClient 入 `with` 會跑 lifespan startup，當中 `refresh_pool()` 由 DB 重載 pool，**會清走測試手動 `POOL.load()` 嘅 key**（`proxy_ready` 因而變 False）→ 整合測試要喺入咗 context **之後**先 load pool。
 
 ### #3d · viewer owner-scoping 後端授權（/api/metrics 等）  ← #7 後端半（前端已 done）  ✅ 已實作
 - **證據**（對真碼）：
