@@ -11,6 +11,7 @@ import secrets
 import json
 import hmac
 import hashlib
+import threading
 import httpx
 import datetime as dt
 from typing import Optional
@@ -155,15 +156,20 @@ async def _notify_loop() -> None:
 
 
 async def _agent_scan_loop() -> None:
-    """每 AGENT_SCAN_INTERVAL 秒掃描全部 agent 連接狀態 + 發現模型（Phase 2.5）。"""
+    """每 AGENT_SCAN_INTERVAL 秒掃描全部 agent；連續失敗會指數退避（B6 成熟度）。
+
+    `_last_agent_scan` **淨記成功時間**——舊碼失敗（except: pass）之後照 update，
+    令 `/api/health` 嘅 `last_agent_scan` 同 scan-status 嘅 `last_scanned_at` 呃人
+    （掃描失敗當成功）。
+    """
+    global _last_agent_scan
     while True:
         try:
-            run_agent_scan_once()
+            run_agent_scan_guarded("scheduler")
         except Exception:
-            pass
-        global _last_agent_scan
-        _last_agent_scan = time.time()
-        await asyncio.sleep(config.AGENT_SCAN_INTERVAL)
+            pass          # 排程唔好因為一次失敗就死；錯誤已記喺 _agent_scan_state
+        _last_agent_scan = _agent_scan_state["last_success_at"]
+        await asyncio.sleep(_next_scan_delay())
 
 
 async def _metric_snapshot_loop() -> None:
@@ -1555,6 +1561,76 @@ def run_agent_scan_once() -> dict:
     return {"agents": results, "scanned_at": now}
 
 
+# ---------------- B6 · Agent 掃描排程成熟度 ----------------
+# 對真碼核對發現舊碼兩個問題：
+#   1. scan-status 用 `'_last_agent_scan' in dir()` —— dir() 無參數**淨列 local scope**，
+#      而 _last_agent_scan 係 module global → 恆 False → last_scanned_at 永遠返 0
+#      （明明掃過都話未掃過）。
+#   2. _agent_scan_loop 失敗之後照 update _last_agent_scan → last_scanned_at 呃人（失敗當成功）。
+# 所以加呢層「guarded」：並發保護 + 如實記結果 + 失敗指數退避，排程同手動共用。
+_agent_scan_lock = threading.Lock()
+_agent_scan_state = {
+    "running": False,
+    "last_attempt_at": 0.0,
+    "last_success_at": 0.0,
+    "last_duration_ms": 0,
+    "last_error": None,
+    "consecutive_failures": 0,
+    "last_summary": None,
+    "last_scanned_by": None,          # "scheduler" / "manual"
+}
+
+
+def _summarise_scan(res: dict) -> dict:
+    """掃描結果 → 各狀態計數（畀 scan-status 睇健康度）。"""
+    out = {"total": 0, "connected": 0, "degraded": 0, "error": 0, "misconfigured": 0}
+    for a in (res or {}).get("agents") or []:
+        out["total"] += 1
+        st = a.get("status")
+        if st in out:
+            out[st] += 1
+    return out
+
+
+def _next_scan_delay() -> float:
+    """連續失敗 → 指數退避（上限 10 分鐘）；成功就恢復正常間隔。"""
+    base = max(1.0, config.AGENT_SCAN_INTERVAL)
+    fails = _agent_scan_state["consecutive_failures"]
+    if fails <= 0:
+        return base
+    return min(base * (2 ** min(fails, 6)), 600.0)
+
+
+def run_agent_scan_guarded(source: str = "scheduler") -> dict:
+    """包住 run_agent_scan_once：並發保護 + 記結果 + 失敗計數（排程同手動共用）。
+
+    拎唔到 lock（上一次掃描仲未完）→ 返 skipped，唔會疊住掃。
+    """
+    if not _agent_scan_lock.acquire(blocking=False):
+        return {"skipped": True, "reason": "上一次掃描仲未完", "running": True}
+    started = time.time()
+    _agent_scan_state.update({"running": True, "last_attempt_at": started,
+                              "last_scanned_by": source})
+    try:
+        res = run_agent_scan_once()
+    except Exception as e:                    # noqa: BLE001 — 如實記低，交畀 caller 決定點處理
+        _agent_scan_state["last_error"] = str(e)
+        _agent_scan_state["consecutive_failures"] += 1
+        _agent_scan_state["last_duration_ms"] = int((time.time() - started) * 1000)
+        raise
+    finally:
+        _agent_scan_state["running"] = False
+        _agent_scan_lock.release()
+    dur = int((time.time() - started) * 1000)
+    summary = _summarise_scan(res)
+    _agent_scan_state.update({
+        "last_error": None, "consecutive_failures": 0,
+        "last_success_at": time.time(), "last_duration_ms": dur,
+        "last_summary": summary,
+    })
+    return {**res, "scanned_by": source, "duration_ms": dur, "summary": summary}
+
+
 @app.get("/api/agents")
 def api_agents_list(_ctx=Depends(_require_scope("agents:read"))):
     agents = db.list_agents()
@@ -1567,18 +1643,35 @@ def api_agents_list(_ctx=Depends(_require_scope("agents:read"))):
 def api_agents_scan(dek: bytes = Depends(_auth)):
     """Phase 2.5 自動掃描：連通性探測 + 發現模型；手動觸發。
     必須註冊喺 /api/agents/{aid} 之前，否則 'scan' 會被當 int 路徑參數 → 422。
+
+    B6：改行 guarded 版本——同排程共用 lock（唔會疊住掃），
+    而且手動掃描都會更新 scan-status（舊碼手動掃唔會 update last_scanned_at）。
     """
-    return run_agent_scan_once()
+    return run_agent_scan_guarded("manual")
 
 
 @app.get("/api/agents/scan-status")
 def api_agents_scan_status(dek: bytes = Depends(_auth)):
-    """回储掃描進度狀態：上次掃描時間、掃描間隔、正在掃描中。"""
+    """掃描排程成熟度狀態（B6）：成功/嘗試時間、耗時、錯誤、連續失敗、退避、並發保護。
+
+    修好舊 bug：原本 `'_last_agent_scan' in dir()` 永遠係 False
+    （`dir()` 無參數淨列 **local scope**，而 _last_agent_scan 係 module global）
+    → `last_scanned_at` 恆返 0，掃過都話未掃過。
+    """
+    st = _agent_scan_state
     return {
-        "last_scanned_at": _last_agent_scan if '_last_agent_scan' in dir() else 0,
-        "scan_interval": config.AGENT_SCAN_INTERVAL,
         "enabled": config.AGENT_SCAN_ENABLED,
-        "scanning": _agent_scan_task is not None and not _agent_scan_task.done()
+        "scan_interval": config.AGENT_SCAN_INTERVAL,
+        "running": st["running"],
+        "scanner_alive": _agent_scan_task is not None and not _agent_scan_task.done(),
+        "last_scanned_at": st["last_success_at"],     # 只記成功（失敗唔會假扮掃過）
+        "last_attempt_at": st["last_attempt_at"],
+        "last_duration_ms": st["last_duration_ms"],
+        "last_error": st["last_error"],
+        "consecutive_failures": st["consecutive_failures"],
+        "next_delay": _next_scan_delay(),
+        "last_scanned_by": st["last_scanned_by"],
+        "summary": st["last_summary"],
     }
 
 

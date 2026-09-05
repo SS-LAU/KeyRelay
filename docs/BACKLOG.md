@@ -91,7 +91,22 @@
 - **測試**：`tests/test_webdav_backup.py`（30 個）——加解密 round-trip、錯 passphrase、密文被改（GCM 認證失敗）、無 passphrase 拒絕、**容器唔洩漏明文 secret/nonce/憑證名**、status 唔漏密、MKCOL+PUT、PROPFIND 只收 `.krb` 且新嘅行先、path traversal 擋、prune 留最新 N、還原要 confirm、admin-only 授權、end-to-end「備份→清空→還原」。
 - **【假設-需驗證】**：跟 `NOTIFY_*` 一樣做 **env 自配、未做 UI**（設定頁冇 WebDAV 卡片）。若要設定頁 UI（輸入 url/user/pass/passphrase 並加密存 `vault_meta`），要另開 ticket。
 - **狀態**：✅ 已實作（默認關；要用家自己設 env 先生效）。
-### B6 · Agent 自動掃描排程成熟度（Phase 2 部分）
+### B6 · Agent 自動掃描排程成熟度（Phase 2 部分）  ✅ 已實作
+- **核對發現兩個真 bug（對真碼，2026-09-05）**：
+  1. `GET /api/agents/scan-status` 用 `'_last_agent_scan' in dir()` —— `dir()` 無參數**淨列 local scope**，
+     而 `_last_agent_scan` 係 module global → **恆 False → `last_scanned_at` 永遠返 0**（掃過都話未掃過）。
+     實證：module global 有定義之下，`dir()` 一樣睇唔到 → 恆返 0。
+  2. `_agent_scan_loop()` 失敗（`except: pass`）之後照 update `_last_agent_scan`
+     → `last_scanned_at` 呃人：**掃描失敗當成功**。
+- **做咗（`server/main.py`）**：
+  - `run_agent_scan_guarded(source)`：包住 `run_agent_scan_once()`——`threading.Lock` 並發保護（拎唔到 → 返 `skipped`，唔會疊住掃）+ 如實記 `last_attempt_at` / `last_success_at` / `last_duration_ms` / `last_error` / `consecutive_failures` / `last_summary` / `last_scanned_by`。
+  - `_next_scan_delay()`：連續失敗**指數退避**（上限 10 分鐘），成功即恢復正常 `AGENT_SCAN_INTERVAL`。
+  - `_agent_scan_loop()`：改行 guarded；`_last_agent_scan` **只記成功時間**（`= last_success_at`），失敗唔再扮成功。
+  - `/api/agents/scan`（手動）改行 guarded → **手動掃描都會 update scan-status**（舊碼手動掃唔會）。
+  - `/api/agents/scan-status`：修好 bug，並加 `running` / `scanner_alive` / `last_attempt_at` / `last_duration_ms` / `last_error` / `consecutive_failures` / `next_delay` / `last_scanned_by` / `summary`。
+- **測試**：`tests/test_agent_scan_scheduler.py`（9 個）——含兩條舊 bug 回歸測試、退避增長/封頂、成功重置退避、並發 skip、summary 計數、授權。
+- **踩坑**：`AGENT_SCAN_ENABLED` 默認開，TestClient 一入 context（lifespan）排程就會**立即掃一次** → 測試要 `monkeypatch AGENT_SCAN_ENABLED=False` 先確定。
+- **狀態**：✅ 已實作。
 
 ---
 
