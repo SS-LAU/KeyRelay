@@ -1,6 +1,6 @@
 name: API Test Gate
 
-on:
+"on":
   push:
     branches: [main]
   pull_request:
