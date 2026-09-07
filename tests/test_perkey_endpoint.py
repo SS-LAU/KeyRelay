@@ -309,7 +309,48 @@ def test_auto_unlock_returns_none_when_keychain_empty(fake_keychain):
 
 
 # ==========================================================================
-# 6. API 接線：setup/login 存 DEK，lock 清 DEK
+# 6. Keychain 隔離 + 開機驗貨（防測試污染用家真 Keychain）
+# ==========================================================================
+def test_keychain_cli_blocked_in_tests():
+    """conftest 要擋住 `security` CLI —— 否則跑一次 suite 就用測試 DEK 覆寫真 Keychain。"""
+    with pytest.raises(FileNotFoundError):
+        db.subprocess.run(["security", "find-generic-password", "-s", "x", "-a", "y", "-w"])
+
+
+def test_startup_rejects_stale_keychain_dek(monkeypatch):
+    """Keychain 殘留錯 DEK（被測試寫入 / 換過 DB）→ 開機要當 locked 並清走垃圾條目。
+
+    唔做驗貨嘅後果（實戰 2026-09-07）：vault 顯示 UNLOCKED 但 pool 載唔到
+    → /v1/* 全部 503，病徵似「auto-unseal 壞咗」，實際係 DEK 對唔上。
+    """
+    from fastapi.testclient import TestClient
+    from server import main as _m
+
+    removed: dict[str, bool] = {}
+    monkeypatch.setattr(db, "is_setup", lambda: True)
+    monkeypatch.setattr(db, "auto_unlock", lambda: b"\x00" * 32)
+    monkeypatch.setattr(db, "remove_dek_from_keychain", lambda: removed.setdefault("dek", True))
+    monkeypatch.setattr(db, "remove_kek_from_keychain", lambda: removed.setdefault("kek", True))
+
+    _real_list_creds = db.list_creds
+
+    def _list_creds(dek, *a, **kw):
+        if dek == b"\x00" * 32:
+            raise Exception("InvalidTag")     # 模擬 DEK 對唔上
+        return _real_list_creds(dek, *a, **kw)
+
+    monkeypatch.setattr(db, "list_creds", _list_creds)
+
+    with TestClient(_m.app, base_url="http://127.0.0.1:18317"):
+        pass
+
+    assert removed.get("dek") and removed.get("kek"), "冇清走殘留 Keychain 條目"
+    assert _m.UNLOCKED["dek"] is None, "錯 DEK 唔可以當解鎖成功"
+    assert engine.STATE["vault"] == "LOCKED"
+
+
+# ==========================================================================
+# 7. API 接線：setup/login 存 DEK，lock 清 DEK
 # ==========================================================================
 ORIGIN = {"Origin": "http://127.0.0.1:18317"}
 

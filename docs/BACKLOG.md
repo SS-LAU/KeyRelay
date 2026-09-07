@@ -134,6 +134,32 @@
   - **驗收**：`pytest` 全綠 **389 passed**。⚠️ running server 要 restart 先食到新默認值。
 - **狀態**：✅ 已實作（2026-09-07）。
 
+### #3h · 測試污染用家 macOS Keychain（auto-unseal 被餵錯 DEK）  [P0 · bug]  ✅ 已實作
+- **實戰病徵**：重啟 server 後 `/v1/models` / `/v1/messages` 全部 **503 "vault locked or proxy not ready"**，
+  但 Keychain 入面 `com.keyrelay.dek` 條目明明存在、人手 `security find-generic-password -w` 亦讀到。
+  表面似「auto-unseal 壞咗」，實為 **DEK 內容錯**。
+- **根因（對真碼，2026-09-07）**：
+  1. `#3f` 起 `/api/setup` + `/api/login` 會 call `db.save_dek_to_keychain()`（寫**真** Keychain）。
+  2. tests 入面有幾十個測試行 setup/login（conftest `client` fixture、e2e、授權測試…），
+     全部用**臨時 DB 嘅測試 DEK** → 跑一次 full suite 就**覆寫用家真 Keychain 條目**。
+  3. 重啟 → `lifespan` 嘅 `auto_unlock()` 讀到測試 DEK → `refresh_pool()` 解唔開真憑證
+     → vault 顯示 UNLOCKED 但 pool 空 → `/v1/*` 一律 503。
+  4. 舊碼**冇對 DEK 驗貨**，錯 DEK 會一路留喺 Keychain，每次重啟都中。
+- **做咗**：
+  - `tests/conftest.py`：加 autouse `_no_real_keychain` —— 凡 `subprocess.run(["security", ...])`
+    一律 raise `FileNotFoundError`（db 三個 keychain function 本身就 catch 並優雅降級 → 當冇 Keychain）。
+    **刻意唔用 `monkeypatch` fixture**：autouse fixture 一 request monkeypatch 就改咗 teardown 順序，
+    令 monkeypatch undo 排喺 `_reset` 之後 → `test_agent_token` 嘅 `POOL=_StubPool` 未還原
+    → `engine.lock()` 撞 `AttributeError`（實測 2 errors）。改為手動 setattr + try/finally 還原。
+  - `server/main.py` `lifespan`：auto-unseal **加驗貨** —— `db.list_creds(dek)` 解唔開即當冇 DEK，
+    print 警告並 `remove_dek_from_keychain()` + `remove_kek_from_keychain()` 清走垃圾條目，
+    vault 保持 LOCKED（唔再出現「UNLOCKED 但載唔到 pool」嘅假狀態）。
+- **測試**：`tests/test_perkey_endpoint.py` 加 2 個（`security` CLI 喺測試入面被擋 /
+  開機遇到錯 DEK → 保持 locked + 清條目 + `UNLOCKED["dek"] is None`）。
+- **自癒路徑**：清走垃圾條目後，用家**登入一次**即寫入正確 DEK，之後重啟恢復 auto-unseal。
+- **驗收**：`pytest` 全綠 **391 passed**；跑完 suite 再查 Keychain 條目唔會被改寫。
+- **狀態**：✅ 已實作（2026-09-07）。
+
 ---
 
 ## P2 — 新功能

@@ -86,3 +86,37 @@ def _reset():
     clean_state()
     yield
     clean_state()
+
+
+@pytest.fixture(autouse=True)
+def _no_real_keychain():
+    """測試絕對唔可以掂用家真 macOS Keychain（寫入都唔得）。
+
+    實戰教訓（2026-09-07，引入自 #3f）：`/api/setup` 同 `/api/login` 會 call
+    `db.save_dek_to_keychain()` / `save_kek_to_keychain()`。跑一次 full suite
+    就有幾十個測試行 setup/login → **用測試 DEK 覆寫用家真 Keychain 條目**
+    → 重啟後 auto-unseal 攞到錯 DEK → 解唔開真憑證 → `/v1/*` 全部 503
+    （病徵似「auto-unseal 壞咗」，實際係被測試污染，極難 debug）。
+
+    做法：凡 `subprocess.run(["security", ...])` 一律 raise FileNotFoundError
+    —— db 層三個 keychain function 本身就 catch 呢個 exception 並優雅降級
+    （save→False / load→None），即係「當作冇 Keychain」嘅正常分支。
+    """
+    # 刻意唔用 monkeypatch fixture：autouse fixture 一 request monkeypatch 就會改咗
+    # fixture setup/teardown 順序，令 monkeypatch 嘅 undo 排喺 _reset 之後
+    # → test_agent_token 嘅 `monkeypatch.setattr(engine, "POOL", _StubPool())`
+    #   未及還原，_reset teardown 嘅 engine.lock() 就撞 AttributeError。
+    import subprocess as _sp
+
+    _real_run = _sp.run
+
+    def _guard(args, *a, **kw):
+        if args and args[0] == "security":
+            raise FileNotFoundError("security CLI disabled in tests")
+        return _real_run(args, *a, **kw)
+
+    db.subprocess.run = _guard
+    try:
+        yield
+    finally:
+        db.subprocess.run = _real_run

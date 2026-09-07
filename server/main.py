@@ -54,13 +54,25 @@ _webdav_backup_task = None    # B4 WebDAV 加密備份（要 WEBDAV_BACKUP_SCHED
 @asynccontextmanager
 async def lifespan(app: "FastAPI"):
     global _health_task, _agent_scan_task, _metric_snapshot_task, _webdav_backup_task
-    # Auto-unseal：嘗試從 macOS Keychain 讀取 KEK 自動解鎖（重啟免密碼）
+    # Auto-unseal：嘗試從 macOS Keychain 讀取 DEK 自動解鎖（重啟免密碼）
     if db.is_setup():
         _auto_dek = db.auto_unlock()
         if _auto_dek:
-            UNLOCKED["dek"] = _auto_dek
-            engine.set_unlocked()
-            engine.refresh_pool(_auto_dek)
+            # 驗貨：Keychain 入面嘅 DEK 可能係**過期／錯嘅**（例如跑測試時寫入嘅測試 DEK、
+            # 或換過 DB 但 Keychain 未更新）。唔驗就會「vault 顯示 UNLOCKED 但 pool 載唔到」
+            # → /v1/* 全部 503，病徵極難對。解唔開即當冇 DEK，並清走垃圾條目。
+            try:
+                db.list_creds(_auto_dek)
+            except Exception as e:
+                print(f"[keyrelay] auto-unseal 失敗：Keychain DEK 解唔開憑證"
+                      f"（{type(e).__name__}）→ 當 locked 處理並清除殘留條目")
+                _auto_dek = None
+                db.remove_dek_from_keychain()
+                db.remove_kek_from_keychain()
+            if _auto_dek:
+                UNLOCKED["dek"] = _auto_dek
+                engine.set_unlocked()
+                engine.refresh_pool(_auto_dek)
     if config.HEALTH_CHECK_ENABLED:
         _health_task = asyncio.create_task(_health_check_loop())
     if config.AGENT_SCAN_ENABLED:
