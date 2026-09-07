@@ -86,7 +86,7 @@ def _latency_transport(calls: list, status_map: dict | None = None,
 
 def _install(transport, monkeypatch):
     monkeypatch.setattr(engine, "make_client",
-                        lambda provider: httpx.AsyncClient(
+                        lambda provider, *_a, **_kw: httpx.AsyncClient(
                             transport=httpx.MockTransport(transport), base_url="http://mock"))
 
 

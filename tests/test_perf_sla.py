@@ -54,7 +54,7 @@ def failing_client(client, monkeypatch):
     monkeypatch.setattr(config, "PROXY_RETRY_BACKOFF_BASE", 0.01)
     monkeypatch.setattr(config, "PROXY_RETRY_BACKOFF_MAX", 0.05)
     monkeypatch.setattr(engine, "make_client",
-                        lambda provider: httpx.AsyncClient(transport=_timeout_transport(),
+                        lambda provider, *_a, **_kw: httpx.AsyncClient(transport=_timeout_transport(),
                                                            base_url="http://mock"))
     yield client
 
@@ -151,7 +151,7 @@ def test_total_deadline_kicks_in_under_retry_storm(client, monkeypatch):
     monkeypatch.setattr(config, "PROXY_RETRY_BACKOFF_BASE", 0.05)
     monkeypatch.setattr(config, "PROXY_RETRY_BACKOFF_MAX", 0.1)
     monkeypatch.setattr(eng, "make_client",
-                        lambda provider: httpx.AsyncClient(transport=_timeout_transport(),
+                        lambda provider, *_a, **_kw: httpx.AsyncClient(transport=_timeout_transport(),
                                                            base_url="http://mock"))
     t0 = time.perf_counter()
     r = client.post("/v1/chat/completions",

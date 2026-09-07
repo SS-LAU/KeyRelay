@@ -1143,7 +1143,7 @@ const I18N = {
     triageCount:'項 需處理', triageHint:'新增 Key 可即測試（證明 HTTP 200）',
     modalNewKey:'新增 Key', modalEditKey:'編輯 Key',
     modalDesc:'填寫 API 金鑰與端點，「測試」可驗證有效性並自動載入可用模型清單。',
-    lblName:'名稱', lblCat:'分類', lblTags:'標籤（逗號分隔）',
+    lblName:'名稱', lblProvider:'供應商', lblCat:'分類', lblTags:'標籤（逗號分隔）',
     lblSecret:'API Key / Token', lblEndpoint:'端點 URL',
     lblExpiry:'到期日（可選）', lblModel:'選擇模型',
     btnTest:'測試', btnSave:'儲存', btnCancel:'取消',
@@ -1235,7 +1235,7 @@ const I18N = {
     triageCount:'items need attention', triageHint:'Add a key to test validity (HTTP 200)',
     modalNewKey:'Add Key', modalEditKey:'Edit Key',
     modalDesc:'Enter API key and endpoint. "Test" validates connectivity and loads available models.',
-    lblName:'Name', lblCat:'Category', lblTags:'Tags (comma-separated)',
+    lblName:'Name', lblProvider:'Provider', lblCat:'Category', lblTags:'Tags (comma-separated)',
     lblSecret:'API Key / Token', lblEndpoint:'Endpoint URL',
     lblExpiry:'Expiry (optional)', lblModel:'Select Model',
     btnTest:'Test', btnSave:'Save', btnCancel:'Cancel',
@@ -1919,6 +1919,7 @@ async function editVaultCred(id){
     if(!k){ alert('找不到此憑證'); return; }
     openCredModal(id);
     $('#c-name').value = k.name || '';
+    $('#c-provider').value = k.provider || 'openai';
     $('#c-cat').value = k.category || '';
     $('#c-tags').value = (k.tags||[]).join(', ');
     $('#c-secret').value = ''; /* 故意留空 → 保留原有 */
@@ -1936,6 +1937,7 @@ async function cloneVaultCred(id){
     if(!k){ alert('找不到此憑證'); return; }
     openCredModal(null);
     $('#c-name').value     = (k.name||'') + ' 副本';
+    $('#c-provider').value = k.provider || 'openai';
     $('#c-cat').value      = k.category || '';
     $('#c-tags').value     = (k.tags||[]).join(', ');
     $('#c-secret').value   = '';
@@ -1979,12 +1981,12 @@ function openCredModal(editId){
   out.hidden = true; out.textContent = ''; out.className = 'cred-test-result';
   $('#cred-model-select').innerHTML = '<option value="">'+t('optTestFirst')+'</option>';
   if(editId){
-    $('#c-name').value=''; $('#c-cat').value=''; $('#c-tags').value='';
+    $('#c-name').value=''; $('#c-provider').value='openai'; $('#c-cat').value=''; $('#c-tags').value='';
     $('#c-secret').value=''; $('#c-expiry').value=''; $('#c-endpoint').value='';
   }else{
     const had=loadCredDraft();
     if(!had){
-      $('#c-name').value=''; $('#c-cat').value=''; $('#c-tags').value='';
+      $('#c-name').value=''; $('#c-provider').value='openai'; $('#c-cat').value=''; $('#c-tags').value='';
       $('#c-secret').value=''; $('#c-expiry').value=''; $('#c-endpoint').value='';
     }
   }
@@ -2001,6 +2003,7 @@ async function testCred(){
   const out = $('#cred-test-result');
   const secret   = ($('#c-secret').value   || '').trim();
   const endpoint = ($('#c-endpoint').value || '').trim();
+  const provider = ($('#c-provider').value || 'openai').trim();
   const model    = $('#cred-model-select').value || '';
   if(!secret){
     out.hidden=false; out.className='cred-test-result bad';
@@ -2010,7 +2013,7 @@ async function testCred(){
   out.hidden=false; out.className='cred-test-result';
   out.textContent='測試中…（發送至 '+(endpoint||'系統預設 upstream')+'）';
   try{
-    const r=await api('POST','/api/vault/validate',{secret,endpoint,provider:'openai',model});
+    const r=await api('POST','/api/vault/validate',{secret,endpoint,provider,model});
     const sel=$('#cred-model-select');
     if(r.models && r.models.length){
       const verified = r.verified_model || '';
@@ -2045,6 +2048,7 @@ async function testCred(){
 async function saveCred(){
   const id  = $('#cred-modal').dataset.editId;
   const name= ($('#c-name').value||'').trim();
+  const provider = ($('#c-provider').value||'openai').trim();
   const category = ($('#c-cat').value||'').trim() || '未分類';
   const tags = ($('#c-tags').value||'').split(',').map(s=>s.trim()).filter(Boolean);
   const secret = $('#c-secret').value;
@@ -2057,9 +2061,9 @@ async function saveCred(){
   try{
     if(id){
       // 編輯：secret / endpoint 留空 → db 層保留原有
-      await api('PUT','/api/vault/'+id,{name,category,tags,secret:secret||'',expiry,endpoint_base_url,models});
+      await api('PUT','/api/vault/'+id,{name,category,tags,secret:secret||'',expiry,endpoint_base_url,provider,models});
     }else{
-      await api('POST','/api/vault',{name,category,tags,secret,expiry,endpoint_base_url,models});
+      await api('POST','/api/vault',{name,category,tags,secret,expiry,endpoint_base_url,provider,models});
     }
     $('#cred-modal').hidden=true;
     clearCredDraft();
@@ -2096,7 +2100,7 @@ const CRED_DRAFT_KEY='kr_cred_draft';
 function saveCredDraft(){
   try{
     localStorage.setItem(CRED_DRAFT_KEY, JSON.stringify({
-      name:$('#c-name').value, cat:$('#c-cat').value, tags:$('#c-tags').value,
+      name:$('#c-name').value, provider:$('#c-provider').value, cat:$('#c-cat').value, tags:$('#c-tags').value,
       secret:$('#c-secret').value, expiry:$('#c-expiry').value, endpoint:$('#c-endpoint').value
     }));
   }catch(e){}
@@ -2105,7 +2109,7 @@ function loadCredDraft(){
   try{
     const d=JSON.parse(localStorage.getItem(CRED_DRAFT_KEY)||'null');
     if(!d) return false;
-    $('#c-name').value=d.name||''; $('#c-cat').value=d.cat||''; $('#c-tags').value=d.tags||'';
+    $('#c-name').value=d.name||''; $('#c-provider').value=d.provider||'openai'; $('#c-cat').value=d.cat||''; $('#c-tags').value=d.tags||'';
     $('#c-secret').value=d.secret||''; $('#c-expiry').value=d.expiry||''; $('#c-endpoint').value=d.endpoint||'';
     return true;
   }catch(e){ return false; }
@@ -2113,7 +2117,7 @@ function loadCredDraft(){
 function clearCredDraft(){ try{ localStorage.removeItem(CRED_DRAFT_KEY); }catch(e){ } }
 
 /* auto-save draft on every input change */
-['c-name','c-cat','c-tags','c-secret','c-expiry','c-endpoint'].forEach(id=>{
+['c-name','c-provider','c-cat','c-tags','c-secret','c-expiry','c-endpoint'].forEach(id=>{
   const el=document.getElementById(id);
   if(el) el.addEventListener('input', saveCredDraft);
 });
@@ -3128,7 +3132,8 @@ setLang(CUR_LANG);
     <p class="modal-sub" data-i18n="modalDesc" data-page-node-id="sTOtCJfR1Ar6GegQSBf1Ud">填寫 API Key 與 Endpoint，執行「測試」即可驗證金鑰有效性（HTTP 200）並取得該帳號的模型清單。</p>
     <div class="cred-form" data-page-node-id="N3HntXiPzw6fVsYgtdBuBE">
       <div class="fld" data-page-node-id="ZYkLGWJ4XxqAPQCACta4UZ"><label data-i18n="lblName" data-page-node-id="q9U9ERCH27v47FlYD2PuHV">名稱</label><input id="c-name" placeholder="例如：NVIDIA NIM 主帳號" data-page-node-id="ssGqGPcra0xZFd1ggnBCeS" /></div>
-      <div class="fld" data-page-node-id="VaHdRIZ2osZMBiYKgUadom"><label data-i18n="lblCat" data-page-node-id="VnpVDeD0cFPkFoT71JvTKA">分類</label><input id="c-cat" placeholder="未分類" data-page-node-id="qnBwmoHWHSJzK6rO3TN9nx" /></div>
+      <div class="fld" data-page-node-id="VaHdRIZ2osZMBiYKgUadom"><label data-i18n="lblProvider" data-page-node-id="kZLpQvN8XwY9mJfT2RsUvw">供應商</label><select id="c-provider" data-page-node-id="mN3xK4pL8qR9sT5uV6wXy7"><option value="openai">OpenAI</option><option value="anthropic">Anthropic (Claude Code)</option><option value="google">Google (Gemini)</option><option value="custom">自訂 / 其他</option></select></div>
+      <div class="fld" data-page-node-id="X3N4s6DljR30PjYowWnf48"><label data-i18n="lblCat" data-page-node-id="VnpVDeD0cFPkFoT71JvTKA">分類</label><input id="c-cat" placeholder="未分類" data-page-node-id="qnBwmoHWHSJzK6rO3TN9nx" /></div>
       <div class="fld" data-page-node-id="X3N4s6DljR30PjYowWnf48"><label data-i18n="lblTags" data-page-node-id="AQGdmXlQFeY9iYv456FwQD">標籤（逗號分隔）</label><input id="c-tags" placeholder="prod, llm" data-page-node-id="kEs6ieFvAWQP2WLtTNUf7U" /></div>
       <div class="fld" style="position:relative" data-page-node-id="OnFoGknPSTMjk2flgA33mw">
         <label data-i18n="lblSecret" data-page-node-id="IQ1KVj5R79aCE0T0ArBSDT">API Key / Token</label>

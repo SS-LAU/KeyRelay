@@ -463,6 +463,8 @@ def api_setup(req: SetupReq):
     engine.refresh_pool(dek)
     # Auto-unseal：將 vault-level KEK 存入 macOS Keychain（重啟後免密碼）
     db.save_kek_to_keychain(db.crypto.derive_kek(req.password.encode("utf-8"), db.crypto._unb64(db.meta_get("salt"))))
+    # Auto-unseal（多用戶 migrate 後嘅正確路徑）：已知 DEK 明文 → 直存 Keychain
+    db.save_dek_to_keychain(dek)
     token = _jwt.create({"sub": admin_id, "role": "admin"}, _jwt.get_secret())
     # 全新 bootstrap 分支 recovery_key 有值；migrate 分支已 explicit 設 None（舊 vault 無 recovery key）
     return {"session": token, "csrf": token, "recovery_key": recovery_key,
@@ -482,6 +484,8 @@ def api_login(req: LoginReq):
     engine.refresh_pool(dek)
     # Auto-unseal：將 vault-level KEK 存入 macOS Keychain
     db.save_kek_to_keychain(db.crypto.derive_kek(req.password.encode("utf-8"), db.crypto._unb64(db.meta_get("salt"))))
+    # Auto-unseal（多用戶 migrate 後嘅正確路徑）：已知 DEK 明文 → 直存 Keychain
+    db.save_dek_to_keychain(dek)
     token = _jwt.create({"sub": u["id"], "role": u["role"]}, _jwt.get_secret())
     return {"session": token, "csrf": token, "role": u["role"]}
 
@@ -491,6 +495,7 @@ def api_lock(dek: bytes = Depends(_auth)):
     UNLOCKED["dek"] = None
     engine.lock()  # 清 KeyPool 明文、vault → LOCKED
     db.remove_kek_from_keychain()  # 清 Keychain KEK（強制下次手動解鎖）
+    db.remove_dek_from_keychain()  # 清 Keychain DEK（強制下次手動解鎖）
     return {"ok": True}
 
 

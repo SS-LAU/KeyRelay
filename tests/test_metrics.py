@@ -64,7 +64,7 @@ def test_metrics_basic_counts(client, monkeypatch):
     _add_key(client, s, "anthropic", ["claude-3-5-sonnet"])
 
     # Mock both providers
-    def make_mock(provider):
+    def make_mock(provider, *_a, **_kw):
         if provider == "openai":
             return httpx.AsyncClient(transport=_mock_transport_openai(), base_url="http://mock")
         else:
@@ -100,7 +100,7 @@ def test_metrics_failure_category(client, monkeypatch):
     def handler_401(request):
         return httpx.Response(401, json={"error": "invalid key"})
     monkeypatch.setattr(engine, "make_client",
-                        lambda provider: httpx.AsyncClient(transport=httpx.MockTransport(handler_401), base_url="http://mock"))
+                        lambda provider, *_a, **_kw: httpx.AsyncClient(transport=httpx.MockTransport(handler_401), base_url="http://mock"))
     try:
         client.post("/v1/chat/completions",
                     headers={"Authorization": f"Bearer {token}"},
@@ -113,7 +113,7 @@ def test_metrics_failure_category(client, monkeypatch):
     def handler_429(request):
         return httpx.Response(429, json={"error": "rate limited"}, headers={"retry-after": "1"})
     monkeypatch.setattr(engine, "make_client",
-                        lambda provider: httpx.AsyncClient(transport=httpx.MockTransport(handler_429), base_url="http://mock"))
+                        lambda provider, *_a, **_kw: httpx.AsyncClient(transport=httpx.MockTransport(handler_429), base_url="http://mock"))
     try:
         client.post("/v1/chat/completions",
                     headers={"Authorization": f"Bearer {token}"},
@@ -126,7 +126,7 @@ def test_metrics_failure_category(client, monkeypatch):
     def handler_err(request):
         raise httpx.ConnectError("connection failed")
     monkeypatch.setattr(engine, "make_client",
-                        lambda provider: httpx.AsyncClient(transport=httpx.MockTransport(handler_err), base_url="http://mock"))
+                        lambda provider, *_a, **_kw: httpx.AsyncClient(transport=httpx.MockTransport(handler_err), base_url="http://mock"))
     try:
         client.post("/v1/chat/completions",
                     headers={"Authorization": f"Bearer {token}"},
@@ -158,7 +158,7 @@ def test_metrics_tokens_recorded(client, monkeypatch):
             "usage": {"prompt_tokens": 100, "completion_tokens": 50, "total_tokens": 150},
         })
     monkeypatch.setattr(engine, "make_client",
-               lambda provider: httpx.AsyncClient(transport=httpx.MockTransport(handler_with_usage), base_url="http://mock"))
+               lambda provider, *_a, **_kw: httpx.AsyncClient(transport=httpx.MockTransport(handler_with_usage), base_url="http://mock"))
 
     client.post("/v1/chat/completions",
                 headers={"Authorization": f"Bearer {token}"},
@@ -188,7 +188,7 @@ def test_metrics_latency_histogram(client, monkeypatch):
             "usage": {"prompt_tokens": 1, "completion_tokens": 1},
         })
     monkeypatch.setattr(engine, "make_client",
-               lambda provider: httpx.AsyncClient(transport=httpx.MockTransport(handler_delay), base_url="http://mock"))
+               lambda provider, *_a, **_kw: httpx.AsyncClient(transport=httpx.MockTransport(handler_delay), base_url="http://mock"))
 
     client.post("/v1/chat/completions",
                 headers={"Authorization": f"Bearer {token}"},
@@ -218,7 +218,7 @@ def test_metrics_per_key_and_per_provider(client, monkeypatch):
             "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
         })
     monkeypatch.setattr(engine, "make_client",
-               lambda provider: httpx.AsyncClient(transport=httpx.MockTransport(handler_ok), base_url="http://mock"))
+               lambda provider, *_a, **_kw: httpx.AsyncClient(transport=httpx.MockTransport(handler_ok), base_url="http://mock"))
 
     # 2 requests via openai, 1 via anthropic
     client.post("/v1/chat/completions",
@@ -269,7 +269,7 @@ def test_metrics_api_endpoint(client):
     import pytest
     mp = pytest.MonkeyPatch()
     mp.setattr(engine, "make_client",
-               lambda provider: httpx.AsyncClient(transport=httpx.MockTransport(handler_ok), base_url="http://mock"))
+               lambda provider, *_a, **_kw: httpx.AsyncClient(transport=httpx.MockTransport(handler_ok), base_url="http://mock"))
 
     # Make a request to generate metrics
     client.post("/v1/chat/completions",
@@ -365,7 +365,7 @@ def test_dashboard_health_after_successful_request(client):
     import pytest as _pytest
     mp = _pytest.MonkeyPatch()
     mp.setattr(engine, "make_client",
-               lambda provider: httpx.AsyncClient(transport=httpx.MockTransport(handler_ok), base_url="http://mock"))
+               lambda provider, *_a, **_kw: httpx.AsyncClient(transport=httpx.MockTransport(handler_ok), base_url="http://mock"))
     try:
         client.post("/v1/chat/completions",
                     headers={"Authorization": f"Bearer {token}"},
@@ -397,7 +397,7 @@ def test_dashboard_metrics_after_request(client):
     import pytest as _pytest
     mp = _pytest.MonkeyPatch()
     mp.setattr(engine, "make_client",
-               lambda provider: httpx.AsyncClient(transport=httpx.MockTransport(handler_ok), base_url="http://mock"))
+               lambda provider, *_a, **_kw: httpx.AsyncClient(transport=httpx.MockTransport(handler_ok), base_url="http://mock"))
     try:
         client.post("/v1/chat/completions",
                     headers={"Authorization": f"Bearer {token}"},

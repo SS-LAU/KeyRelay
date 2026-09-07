@@ -80,7 +80,7 @@ def test_e2e_lock_then_unlock_full_chain(client, e2e, monkeypatch):
         {"id": 2, "name": "key2", "provider": "anthropic", "secret": KEY2_SECRET},
     ]
     monkeypatch.setattr(engine, "make_client",
-                        lambda provider: httpx.AsyncClient(
+                        lambda provider, *_a, **_kw: httpx.AsyncClient(
                             transport=_anthropic_transport(fail_secret=KEY1_SECRET, fail_status=429),
                             base_url="http://mock"))
 
@@ -149,7 +149,7 @@ def test_e2e_anthropic_sdk_auth_header(client, e2e, monkeypatch):
         {"id": 2, "name": "key2", "provider": "anthropic", "secret": KEY2_SECRET},
     ]
     monkeypatch.setattr(engine, "make_client",
-                        lambda provider: httpx.AsyncClient(
+                        lambda provider, *_a, **_kw: httpx.AsyncClient(
                             transport=_anthropic_transport(fail_secret=None),
                             base_url="http://mock"))
     _unlock_with(keys)
@@ -172,7 +172,7 @@ def test_e2e_cross_key_no_leak_via_health(client, e2e, monkeypatch):
         {"id": 2, "name": "key2", "provider": "anthropic", "secret": KEY2_SECRET},
     ]
     monkeypatch.setattr(engine, "make_client",
-                        lambda provider: httpx.AsyncClient(
+                        lambda provider, *_a, **_kw: httpx.AsyncClient(
                             transport=_anthropic_transport(fail_secret=KEY1_SECRET, fail_status=429),
                             base_url="http://mock"))
     _unlock_with(keys)
@@ -214,7 +214,7 @@ def test_e2e_idempotency_boundary(client, e2e, monkeypatch):
     ]
     # key1 永遠 500（server_error → RETRY），key2 永遠 200
     monkeypatch.setattr(engine, "make_client",
-                        lambda provider: httpx.AsyncClient(
+                        lambda provider, *_a, **_kw: httpx.AsyncClient(
                             transport=_anthropic_transport(fail_secret=KEY1_SECRET, fail_status=500),
                             base_url="http://mock"))
     _unlock_with(keys)

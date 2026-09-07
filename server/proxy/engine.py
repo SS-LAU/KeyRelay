@@ -101,8 +101,17 @@ def lock():
     _router.router = None
 
 
-def make_client(provider: str) -> httpx.AsyncClient:
-    base = config.OPENAI_BASE_URL if provider == "openai" else config.ANTHROPIC_BASE_URL
+def make_client(provider: str, endpoint_base_url: str = "") -> httpx.AsyncClient:
+    """建立 upstream client。
+
+    關鍵：base_url 優先用 key 自己嘅 endpoint_base_url（custom gateway / 兼容站，
+    例如 hcnsec / NVIDIA NIM / intern-ai），否則先 fallback 去 config 預設。
+    冇呢個 fallback 會令自訂 endpoint 被靜默忽略、請求打去 api.anthropic.com
+    → upstream 用「唔屬於佢」嘅 key 自然返 403 "Request not allowed"。
+    """
+    base = (endpoint_base_url or "").strip().rstrip("/") or (
+        config.OPENAI_BASE_URL if provider == "openai" else config.ANTHROPIC_BASE_URL
+    )
     # trust_env=False → 唔繼承環境 HTTP_PROXY/HTTPS_PROXY，
     # 避免用家機嘅死 proxy（如 127.0.0.1:52798）攔截上游 call（根治 demo 地雷）
     # verify 由 config.VERIFY_UPSTREAM_TLS 控制（env KEYRELAY_VERIFY_UPSTREAM_TLS）
@@ -446,7 +455,7 @@ async def handle(provider: str, incoming_body: dict, client: httpx.AsyncClient |
              model=selected_model, policy=(rtr.policy.value if rtr is not None else SELECTION_POLICY.value), attempt=controller.attempt,
              request_id=controller.request_id, fallback=is_fallback, fallback_reason=reason)
         own = client is None
-        cl = client or make_client(selected_provider)
+        cl = client or make_client(selected_provider, getattr(key, "endpoint_base_url", "") or "")
         try:
             path, headers, body = out_adapter.serialize_request(nr, key.secret)
             if agent_id is not None:
@@ -591,7 +600,7 @@ async def handle_stream(provider: str, incoming_body: dict, client: httpx.AsyncC
                  model=selected_model, policy=(rtr.policy.value if rtr is not None else SELECTION_POLICY.value), attempt=controller.attempt,
                  request_id=controller.request_id, stream=True, fallback=is_fallback, fallback_reason=reason)
             if cl is None:
-                cl = make_client(selected_provider)
+                cl = make_client(selected_provider, getattr(key, "endpoint_base_url", "") or "")
             path, headers, body = out_adapter.serialize_request(nr, key.secret)
             if agent_id is not None:
                 ag = db.get_agent(agent_id)

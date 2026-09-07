@@ -18,6 +18,9 @@ from . import config, crypto
 # ---------- macOS Keychain KEK（auto-unseal） ----------
 _KEYCHAIN_SVC = "com.keyrelay.kek"
 _KEYCHAIN_ACCT = "vault-auto-unseal"
+# DEK 直存（多用戶 migrate 後 auto-unseal 用；獨立 service 名，唔影響舊 KEK 條目）
+_KEYCHAIN_SVC_DEK = "com.keyrelay.dek"
+_KEYCHAIN_ACCT_DEK = "vault-auto-unseal-dek"
 
 
 def _kek_b64(kek: bytes) -> str:
@@ -76,18 +79,73 @@ def remove_kek_from_keychain() -> bool:
 
 
 def auto_unlock() -> Optional[bytes]:
-    """嘗試用 Keychain 中嘅 KEK 自動解鎖 DEK。
-    成功返 DEK bytes / 失敗（無 Keychain 或 DEK 解密失敗）返 None。
+    """嘗試從 Keychain 自動解鎖，返 DEK bytes / 失敗返 None。
+
+    兩條路徑（優先序）：
+      A) DEK 直存（_KEYCHAIN_SVC_DEK）——多用戶 migrate 後嘅正確做法。
+         login 時已知 DEK 明文，直接交畀 macOS Keychain 保護（Keychain 本身已加密，
+         且首次讀取會要求 TouchID／用戶授權）。
+      B) 舊 KEK 派生（向下相容單密碼 vault）——用 KEK 解 meta.enc_dek。
+
+    點解要 A：多用戶架構（Phase 2D-1）下 DEK 係按用戶加密存放，
+    而 login 存嘅 KEK 係「主密碼 + vault salt」派生嘅 vault 級 KEK，
+    兩者對唔上 → B 永遠解唔開（InvalidTag）。A 直接存 DEK，100% 可用。
     """
+    # A) DEK 直存
+    dek_b = load_dek_from_keychain()
+    if dek_b is not None:
+        return dek_b
+    # B) 舊 KEK 派生（向下相容）
     kek_b = load_kek_from_keychain()
     if kek_b is None:
         return None
     try:
-        salt_b = crypto._unb64(meta_get("salt"))
         enc_dek = {"nonce": meta_get("dek_nonce"), "ct": meta_get("enc_dek")}
         return crypto.aead_decrypt(enc_dek, kek_b)
     except Exception:
         return None  # KEK 唔啱（可能 user 改過密碼但未更新 Keychain）
+
+
+# ---------- DEK 直存（多用戶 migrate 後 auto-unseal 的正確做法）----------
+def save_dek_to_keychain(dek: bytes) -> bool:
+    """將 DEK 明文交畀 macOS Keychain 保護（auto-unseal 用）。成功 True / 失敗 False。"""
+    try:
+        b64 = _kek_b64(dek)   # 只係 base64 編碼，函數名沿用
+        subprocess.run(
+            ["security", "add-generic-password",
+             "-s", _KEYCHAIN_SVC_DEK, "-a", _KEYCHAIN_ACCT_DEK,
+             "-w", b64, "-U"],
+            check=True, capture_output=True, timeout=10,
+        )
+        return True
+    except (FileNotFoundError, subprocess.SubprocessError, OSError):
+        return False  # 非 macOS 或 security 指令失敗 → 靜默降級
+
+
+def load_dek_from_keychain() -> Optional[bytes]:
+    """從 macOS Keychain 讀取 DEK。成功返 bytes / 失敗返 None。"""
+    try:
+        r = subprocess.run(
+            ["security", "find-generic-password",
+             "-s", _KEYCHAIN_SVC_DEK, "-a", _KEYCHAIN_ACCT_DEK, "-w"],
+            check=True, capture_output=True, text=True, timeout=10,
+        )
+        return _b64_kek(r.stdout.strip())
+    except (FileNotFoundError, subprocess.SubprocessError, OSError):
+        return None
+
+
+def remove_dek_from_keychain() -> bool:
+    """刪除 Keychain 中嘅 DEK（lock 時呼叫，強制下次手動解鎖）。"""
+    try:
+        subprocess.run(
+            ["security", "delete-generic-password",
+             "-s", _KEYCHAIN_SVC_DEK, "-a", _KEYCHAIN_ACCT_DEK],
+            check=True, capture_output=True, timeout=10,
+        )
+        return True
+    except (FileNotFoundError, subprocess.SubprocessError, OSError):
+        return False
 
 
 def _conn():

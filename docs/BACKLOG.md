@@ -59,20 +59,45 @@
 - **驗收**：viewer token → `/api/metrics` 嘅 `by_key` 只含自己 key、`/api/budget` 只自己、`/api/alances/by-key/<他人>` 被拒；admin token → 不變（全量）。補 pytest（server/tests）模擬 viewer vs admin。
 - **狀態**：✅ 已實作（`server/main.py` · `server/db.py` · `server/proxy/metrics.py`）+ 5 個 pytest 全過（`tests/test_viewer_scoping.py`）；viewer 只見自己 key，admin/service 唔受影響。implement 筆記：metrics `by_key` 加 per-key `provider/prompt/completion/requests_with_tokens`（`.get` 兼容 running-server 舊 key）；history `by_key` 係 list 格式（`[{"key":...}]`）過濾。
 
-### #3e · 修復 B2/主題 commit 遺留嘅 3 個 frontend-wiring 測試失敗  [P1 · 回歸]
-- **證據**（對真碼 `static/index.html` + `tests/test_frontend_wiring.py`；`.venv/bin/python -m pytest tests/test_frontend_wiring.py` → `3 failed, 23 passed`）：
-  1. `test_theme_toggle_button_exists_and_wired` 斷言 `id="theme-btn"` / `#theme-btn`，但 B2/主題將頂欄主題掣改名做 `theme-toggle`（`static/index.html:733` `<button ... id="theme-toggle" ...>`，head script `:31,34` `getElementById('theme-toggle')`）。功能正常（掣有綁 handler），純屬測試過時。
-  2. `test_cred_modal_uses_hidden_attribute` 斷言脆弱 substring `'<div id="cred-modal" class="modal" hidden>'`，但 `static/index.html:3066` 實際係 `<div id="cred-modal" class="modal" hidden data-page-node-id="...">`——`hidden` 屬性**仲喺**，只係 B2/主題喺 `hidden` 同 `>` 之間插咗 `data-page-node-id` 屬性，令 substring 唔 match。功能正常。
-  3. `test_all_selector_ids_resolve` 捕獲 JS 引用咗唔存在嘅 element：`static/index.html:2879,2913` `const _gk=$('#gw-keys'); if(_gk) _gk.textContent='·';`——全篇冇 `id="gw-keys"`（orphaned 死碼，被 `if(_gk)` guard 住唔會爆，但係潛在死碼；同行 `$('#m-sr').classList.add('sk')` 係真嘢要留）。
-- **問題**：B2 價格比較頁 + 主題/半透明 commit（`5899f90`）重構咗 `index.html`，令呢 3 個靜態回歸測試失效；功能本身無受損（主題切換、modal `hidden` 都 work）。
-- **預期行為**：`tests/test_frontend_wiring.py` 3 個失敗要變 pass，且唔好降低測試保護力。
-- **建議做法**：
-  1. 修測試過時斷言：`test_theme_toggle_button_exists_and_wired` 改查 `id="theme-toggle"`（唔好改 app 掣名，佢同 `lang-toggle` 配對）；`test_cred_modal_uses_hidden_attribute` 改用 regex `id="cred-modal"[^>]*\shidden\b` 代替脆弱 substring。
-  2. 清 orphaned 死碼：`static/index.html:2879` 同 `:2913` 刪走 `$('#gw-keys')` 部分，留 `$('#m-sr').classList.add('sk');`（兩行各變 `$('#m-sr').classList.add('sk');`）。
-  3. 重跑 `.venv/bin/python -m pytest tests/test_frontend_wiring.py` 確認 26 passed。
-- **相依**：#3d（已 done，無關）；無 backend 改動。
-- **驗收**：`pytest tests/test_frontend_wiring.py` 全綠（26 passed）；`git grep gw-keys` 歸零。
-- **狀態**：⬜ 未做（待開工）。
+### #3e · 修復 B2/主題 commit 遺留嘅 3 個 frontend-wiring 測試失敗  [P1 · 回歸] ✅ 已修復
+- **修復證據**（對真碼，2026-09-05）：
+  1. `test_theme_toggle_button_exists_and_wired`：測試已改查 `id="theme-toggle"`（同 HTML 一致），功能正常。
+  2. `test_cred_modal_uses_hidden_attribute`：測試已改用 regex `id="cred-modal"[^>]*\shidden\b`，兼容 `data-page-node-id` 插入；`hidden` 屬性仍在。
+  3. `test_all_selector_ids_resolve`：`$('#gw-keys')` orphaned 死碼已清（`git grep gw-keys` 歸零），`test_all_selector_ids_resolve` 通過。
+- **驗收**：`pytest tests/test_frontend_wiring.py` → **31 passed**（含 B5 新增 5 個）；`git grep gw-keys` 歸零。
+- **狀態**：✅ 已修復（之前 session 完成，BACKLOG 同步更新）。
+
+### #3f · Per-key endpoint override + 供應商下拉 + DEK Keychain auto-unseal  [P1 · bug]  ✅ 已實作
+- **實戰病徵**：自訂 gateway key（hcnsec / NVIDIA NIM / intern-ai 等 Anthropic 兼容站）打 `/v1/messages`
+  永遠返 upstream **403 "Request not allowed"**；重啟後 auto-unseal 失效（要重新輸入密碼）。
+- **根因（對真碼，2026-09-06）**：
+  1. `engine.make_client(provider)` 淨按 provider 揀 `config.OPENAI/ANTHROPIC_BASE_URL`，
+     **完全忽略 key 自己嘅 `endpoint_base_url`** → 請求靜默打去 `api.anthropic.com`，
+     攞住「唔屬於佢」嘅 key 自然被拒。同一 bug 影響 `keypool.probe_all()`（探活都打錯站）。
+  2. 憑證 modal **冇供應商欄**——provider 只能由 discover 推斷，自訂站成日判錯 provider
+     → adapter 揀錯 → 連 endpoint 都唔會用。
+  3. 多用戶 migrate 後，`login` 存嘅 KEK 係「主密碼 + vault salt」派生嘅 **vault 級 KEK**，
+     對唔上 per-user 加密嘅 DEK → `auto_unlock()` 嘅 KEK 派生路徑**永遠 InvalidTag**。
+- **做咗**：
+  - `server/proxy/engine.py`：`make_client(provider, endpoint_base_url="")` —— key endpoint 優先
+    （`.strip().rstrip("/")`），空先 fallback config 預設；`handle()` / `handle_stream()` 兩條路徑
+    都用 `getattr(key, "endpoint_base_url", "")` 傳落去。
+  - `server/proxy/keypool.py`：`probe_all()` 探活改用 `k.endpoint_base_url or config.HEALTH_CHECK_BASE_URLS[...]`。
+  - `static/index.html`：憑證 modal 加「供應商」下拉 `#c-provider`（openai / anthropic / google / custom）；
+    `editVaultCred` / `cloneVaultCred` 回填、`saveCred` / `testCred` 讀值、draft autosave 包埋；i18n `lblProvider`（zh + en）。
+  - `server/db.py`：`save_dek_to_keychain` / `load_dek_from_keychain` / `remove_dek_from_keychain`
+    （獨立 service 名 `com.keyrelay.dek`，唔覆寫舊 KEK 條目）；`auto_unlock()` 改 **DEK 直存優先、
+    KEK 派生 fallback**（向下相容單密碼 vault）。
+  - `server/main.py`：`/api/setup` + `/api/login` 存 DEK；`/api/lock` 連 DEK 一齊清。
+- **測試**：`tests/test_perkey_endpoint.py`（**22 個**）——make_client 三態（自訂 / 尾斜線 / 空白 fallback）
+  + 傳輸加固（`trust_env=False`）、`handle()` 真係傳 key endpoint、無 endpoint 傳空串、
+  `probe_all()` 用 key endpoint、前端下拉四條接線（modal / 回填 / 讀值 / draft / i18n）、
+  DEK Keychain round-trip + 獨立 service + 失敗靜默降級 + auto_unlock 優先序 + KEK fallback + 錯 KEK 返 None、
+  API 層「setup→lock 清 DEK」/「login 寫 DEK」。
+- **驗收**：`pytest` 全綠 **384 passed**（含新增 22 個）。
+- **踩坑**：測試唔可以直接 call 真 `security` CLI（會寫入用家 macOS Keychain）→ 用 `_FakeSecurity`
+  monkeypatch `db.subprocess.run`；`httpx` 會幫 `base_url` 補尾斜線，斷言要 `rstrip("/")`。
+- **狀態**：✅ 已實作（正式標，2026-09-07）。
 
 ---
 

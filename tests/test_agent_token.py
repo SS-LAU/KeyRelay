@@ -155,7 +155,7 @@ def _patch_engine(monkeypatch, key):
     monkeypatch.setattr(_engine, "POOL", _StubPool())
     monkeypatch.setattr(_engine._metrics.metrics, "record", lambda *a, **k: None)
     cap = _CapClient()
-    monkeypatch.setattr(_engine, "make_client", lambda provider: cap)
+    monkeypatch.setattr(_engine, "make_client", lambda provider, *_a, **_kw: cap)
     return cap
 
 

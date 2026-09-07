@@ -174,7 +174,7 @@ def _setup_keys(c, openai_models, anthropic_models):
 def test_engine_virtual_model_stays_same_provider():
     """E2E：請求 "gpt-4" → 解析 gpt-4o → 用 OpenAI（唔可以跨去 Anthropic）。"""
     transport = _transport()
-    engine.make_client = lambda provider, **kwargs: httpx.AsyncClient(
+    engine.make_client = lambda provider, *a, **kwargs: httpx.AsyncClient(
         transport=transport, base_url="http://mock")
     with TestClient(__import__("server.main", fromlist=["app"]).app,
                     base_url="http://127.0.0.1:18317") as c:

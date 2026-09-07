@@ -72,7 +72,7 @@ def _status_transport(status_map: dict, retry_after_map: dict | None = None):
 
 def _install(transport, monkeypatch):
     monkeypatch.setattr(engine, "make_client",
-                        lambda provider: httpx.AsyncClient(transport=httpx.MockTransport(transport), base_url="http://mock"))
+                        lambda provider, *_a, **_kw: httpx.AsyncClient(transport=httpx.MockTransport(transport), base_url="http://mock"))
 
 
 # httpx 0.28 MockTransport + client.stream() 對 bytes content 會 StreamConsumed（已知行為），
@@ -216,7 +216,7 @@ def test_stream_success_logs_metadata(monkeypatch, capture):
     SECRET = "sk-STREAMSECRET0000111122223333"
     _load_pool([{"id": 3, "name": "k3", "provider": "openai", "secret": SECRET}])
     chunks = [b'data: {"choices":[{"delta":{"content":"ok"}}]}\n\n', b'data: [DONE]\n\n']
-    monkeypatch.setattr(engine, "make_client", lambda provider: _FakeStreamClient(chunks))
+    monkeypatch.setattr(engine, "make_client", lambda provider, *_a, **_kw: _FakeStreamClient(chunks))
     async def run():
         out = []
         async for chunk in engine.handle_stream(

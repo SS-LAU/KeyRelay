@@ -354,7 +354,7 @@ class KeyPool:
         import httpx
         _shared = httpx.AsyncClient(timeout=8, verify=True, trust_env=False)
         async def _probe(k):
-            base = config.HEALTH_CHECK_BASE_URLS[k.provider]
+            base = k.endpoint_base_url or config.HEALTH_CHECK_BASE_URLS[k.provider]
             try:
                 res = await P.get_adapter(k.provider).health_check(
                     k.secret, base, client=_shared)

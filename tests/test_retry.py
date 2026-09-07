@@ -61,7 +61,7 @@ def _status_transport(status_map: dict, retry_after_map: dict | None = None):
 
 def _install(transport, monkeypatch):
     monkeypatch.setattr(engine, "make_client",
-                        lambda provider: httpx.AsyncClient(transport=httpx.MockTransport(transport), base_url="http://mock"))
+                        lambda provider, *_a, **_kw: httpx.AsyncClient(transport=httpx.MockTransport(transport), base_url="http://mock"))
 
 
 # ---------------- FailureClassifier 簽名（canonical = 04-proxy §3）----------------
@@ -220,7 +220,7 @@ def test_integration_429_cooldown_via_app(client, monkeypatch):
     # override transport：該 key secret = sk-openai-123 → 429
     handler, calls = _status_transport({"sk-openai-123": 429}, retry_after_map={"sk-openai-123": "30"})
     monkeypatch.setattr(engine, "make_client",
-                        lambda provider: httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://mock"))
+                        lambda provider, *_a, **_kw: httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://mock"))
     r = client.post("/v1/chat/completions",
                     json={"model": "gpt-4o", "messages": [{"role": "user", "content": "hi"}]},
                     headers={"Authorization": f"Bearer {s['proxy_token']}"})

@@ -75,7 +75,7 @@ def _mock_transport():
 def client(monkeypatch):
     transport = _mock_transport()
     monkeypatch.setattr(engine, "make_client",
-                        lambda provider: httpx.AsyncClient(transport=transport, base_url="http://mock"))
+                        lambda provider, *_a, **_kw: httpx.AsyncClient(transport=transport, base_url="http://mock"))
     # base_url 設 127.0.0.1 令 proxy_guard 嘅 loopback 檢查（hostname）過到
     with TestClient(app, base_url="http://127.0.0.1:18317") as c:
         yield c

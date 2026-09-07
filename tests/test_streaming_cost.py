@@ -134,7 +134,7 @@ def test_streaming_charges_cost_and_requests_usage(client, monkeypatch):
     transport = _sse_transport(captured)
     monkeypatch.setattr(
         engine, "make_client",
-        lambda provider: httpx.AsyncClient(transport=transport, base_url="http://mock"),
+        lambda provider, *_a, **_kw: httpx.AsyncClient(transport=transport, base_url="http://mock"),
     )
 
     s = _setup(client)
@@ -169,7 +169,7 @@ def test_streaming_cost_with_client_false_stream_options(client, monkeypatch):
     transport = _sse_transport(captured)
     monkeypatch.setattr(
         engine, "make_client",
-        lambda provider: httpx.AsyncClient(transport=transport, base_url="http://mock"),
+        lambda provider, *_a, **_kw: httpx.AsyncClient(transport=transport, base_url="http://mock"),
     )
 
     s = _setup(client)
