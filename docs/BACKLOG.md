@@ -99,6 +99,41 @@
   monkeypatch `db.subprocess.run`；`httpx` 會幫 `base_url` 補尾斜線，斷言要 `rstrip("/")`。
 - **狀態**：✅ 已實作（正式標，2026-09-07）。
 
+### #3g · 編輯 key 靜默清空 models（HC-CC-24 變死 key）  [P1 · bug]  ✅ 已實作
+- **實戰病徵**：用家話「HC-CC-24 模型名補咗 auto」，DB 查詢仍然 `models=[]`
+  → router 揀唔中（router.py 只認 `"auto"` 通配符 / 精確名 / alias）→ 條 key 永遠唔會被用，UI 唔報錯。
+- **根因（對真碼，2026-09-07）**：
+  1. `editVaultCred()` 回填 name/provider/cat/tags/secret/expiry/endpoint，**獨漏 model 下拉**
+     → modal 嘅 `#cred-model-select` 得 placeholder（`openCredModal` 每行都 reset）。
+  2. `saveCred()` 係 `const models = model ? [model] : []` → 未揀即寫空陣列
+     → **任何一次「淨改名 / 改分類」嘅編輯都會靜默清空條 key 嘅 model 清單**（資料遺失，無提示）。
+  3. 自訂 gateway key 未跑 discovery 時，下拉**冇任何可揀嘅 model**（連 `auto` 都冇）
+     → 用家根本無辦法手動設 model。
+- **做咗（`static/index.html`）**：
+  - `openCredModal()`：reset 時加 `auto` 通配選項，並清 `dataset.orig`（防新增 key 錯帶上一條嘅 models）。
+  - `editVaultCred()`：由 `k.models` 回填下拉並設 `dataset.orig`（去重：已有 auto 就唔重複加）。
+  - `saveCred()`：`models = model ? [model] : _origModels` —— 未揀新 model 保留原有清單。
+  - `testCred()`：discovery 後嘅下拉同樣加 `auto` 選項。
+  - i18n 加 `optAuto`（zh + en）。
+- **測試**：`tests/test_frontend_wiring.py` 加 4 個（edit 回填 k.models / saveCred fallback 非 `[]` /
+  openCredModal 清 orig / model 下拉有 auto + 雙語 i18n）；`node --check` inline JS 通過。
+- **驗收**：`pytest` 全綠 **388 passed**（含新增 4 個）；`tests/test_frontend_wiring.py` 35 passed。
+- **【假設-需驗證】**：HC-CC-24 實際值要由用家喺 UI 再設一次 `auto`（修好後下拉會有），
+  或直接經 `PUT /api/vault/7` 寫 `{"models":["auto"]}`；我冇 session token，代唔到。
+  **已驗證（2026-09-07）**：用家喺 UI 設 `auto` → 測試 HTTP 200（14 models / 12.6s）→ 儲存 →
+  DB `models=["auto"]` ✅；連打 4 次 `/v1/messages` 見 `key_id` 6→7→6→7 輪換，即 HC-CC-24 由死 key 復活。
+- **配套（同一輪）：`PROXY_TOTAL_DEADLINE` 35s → 60s**
+  - **點解**：實戰 upstream（自訂 gateway）latency 實測 **4.7 / 6.6 / 6.9 / 14.1s**。
+    35s 之下，第一次 attempt 食滿 `PROXY_TIMEOUT=30s` 就只剩 5s，
+    failover 第二次 attempt 未跑完就畀 deadline cut → **假 504**（明明 retry 救到）。
+    60s ＝ `PROXY_TIMEOUT × 2`，保住兩次 full attempt，同時仍然遠低於 30×3=90s 災難。
+  - **改咗**：`server/config.py`（默認 60）；同步文件 `README.md` / `docs/PRD.md`（SLA + 非功能需求）
+    / `docs/testing/API_TESTING_PLAN.md` / `tests/perf/chat_completions.js`（degrade 閾值 40s→65s）。
+  - **測試**：`tests/test_perf_sla.py` 加 `test_total_deadline_allows_two_full_attempts`
+    —— 守住不變式 `PROXY_TIMEOUT×2 ≤ deadline < PROXY_TIMEOUT×MAX_ATTEMPTS`（兩邊都唔可以越界）。
+  - **驗收**：`pytest` 全綠 **389 passed**。⚠️ running server 要 restart 先食到新默認值。
+- **狀態**：✅ 已實作（2026-09-07）。
+
 ---
 
 ## P2 — 新功能

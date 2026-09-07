@@ -28,10 +28,12 @@ PROXY_MAX_ATTEMPTS = 3                       # per-request retry budget（唔係
 PROXY_RETRY_BACKOFF_BASE = 0.1              # s，指數退避 base；設 0 可停用（測試用）
 PROXY_RETRY_BACKOFF_MAX = 2.0               # s，退避上限
 # Per-request 總體 deadline（橫跨所有 attempts + backoff）。
-# 預設 35s ＝ 略大於 PROXY_TIMEOUT=30s × 1 ＋ 退避，確保單一失敗 attempt 後
-# 唔會再 hang 兩輪 full timeout（30×3=90s 災難）。
+# 預設 60s ＝ PROXY_TIMEOUT=30s × 2，即係「容許兩次 full attempt」。
+# 點解由 35s 上調（2026-09-07）：實戰 upstream（自訂 gateway）latency 實測 4.7–14.1s，
+# 35s 之下「第一次 attempt 食 30s timeout」就只剩 5s → 第二次 failover 未跑完就被 cut → 504，
+# 明明 retry 可以救返。60s 保住 2 次 full attempt，同時仍然遠低於 30×3=90s 災難。
 # 設 0 或負數 = 停用 deadline 檢查（用 PROXY_MAX_ATTEMPTS 自然停）。
-PROXY_TOTAL_DEADLINE = float(os.environ.get("KEYRELAY_PROXY_TOTAL_DEADLINE", "35"))
+PROXY_TOTAL_DEADLINE = float(os.environ.get("KEYRELAY_PROXY_TOTAL_DEADLINE", "60"))
 PROXY_DEFAULT_COOLDOWN = 60.0               # s，upstream 無 Retry-After 時用（全局 fallback）
 # 各 provider 預設 cooldown（upstream 無 Retry-After 時用）；可日後按 provider 調整
 COOLDOWN_BY_PROVIDER = {"openai": 60.0, "anthropic": 90.0}

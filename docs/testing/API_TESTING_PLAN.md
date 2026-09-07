@@ -59,7 +59,7 @@ upstream 全死 / 全慢時，單一用家請求最壞延遲 = `30s × 3 + 退�
 ## 2. 針對兩大痛點嘅具體對策
 
 ### 痛點 A：性能超時
-1. **加總體 deadline（最高優先）**：新增 `PROXY_TOTAL_DEADLINE`（建議 35s），`handle()` 喺總體時間到達時立即 `return 504`，唔使等足 3 次 30s。直接消除 90s hang。
+1. **加總體 deadline（最高優先）**：新增 `PROXY_TOTAL_DEADLINE`（已落，預設 60s ＝ `PROXY_TIMEOUT`×2），`handle()` 喺總體時間到達時立即 `return 504`，唔使等足 3 次 30s。直接消除 90s hang。
 2. **延遲 SLA 測試**：`test_perf_sla.py::test_warm_path_latency_smoke`（單元）+ k6 p95<500ms（負載）。
 3. **fail-fast 回歸**：`test_upstream_all_timeout_fails_fast` 斷言 upstream 全死時 < 5s 內返 502（單元，用極短 timeout 模擬），k6 degrade 場景斷言總體 < 40s（total deadline 生效後）。
 4. **streaming TTFT**：SSE 首 chunk 延遲要另立基線（LLM 體感關鍵），納入 k6。
@@ -95,7 +95,7 @@ upstream 全死 / 全慢時，單一用家請求最壞延遲 = `30s × 3 + 退�
 | p99 延遲 | < 1500ms | — | k6 |
 | 錯誤率 | < 1%（含 502/503 degrade） | — | k6 |
 | 真·異常率 | < 0.1% | — | k6 `failed_hard` |
-| 全死 fail-fast | — | 總體 < 40s（加 total deadline 後） | k6 degrade 場景 |
+| 全死 fail-fast | — | 總體 < 65s（total deadline 60s 生效後） | k6 degrade 場景 |
 | 10x 容量 | 200 VU 下 p95 唔翻倍 | — | k6 spike |
 
 ---

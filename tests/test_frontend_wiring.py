@@ -179,3 +179,40 @@ def test_frontend_consumes_backend_provider_readiness():
     js = _inline_js(_html())
     assert "h.providers" in js, "JS 冇讀後端 providers 欄位"
     assert "h.gateway_state" in js, "JS 冇讀後端 gateway_state 欄位"
+
+
+# ---------------------------------------------------------------- #3g 編輯 key 唔可以清空 models
+def test_edit_cred_restores_model_select():
+    """#3g 回歸：editVaultCred 要回填 k.models 落 #cred-model-select。
+
+    唔回填 → 下拉只有 placeholder → saveCred 寫 models=[] → 條 key 變死 key
+    （router 揀唔中），UI 亦唔會報錯（實戰：HC-CC-24）。
+    """
+    js = _inline_js(_html())
+    assert re.search(r"\$\('#cred-model-select'\)[\s\S]{0,400}?k\.models", js), \
+        "editVaultCred 冇由 k.models 回填 model 下拉"
+
+
+def test_save_cred_keeps_existing_models_when_none_selected():
+    """#3g 回歸：saveCred 未揀新 model 時要 fallback 去原有清單，唔可以寫 []。"""
+    js = _inline_js(_html())
+    assert re.search(r"const models\s*=\s*model \? \[model\] :\s*_origModels", js), \
+        "saveCred 仍然用 `model ? [model] : []` → 會靜默清空 models"
+    assert "dataset.orig" in js, "saveCred 要由 dataset.orig 攞原有 models"
+
+
+def test_open_cred_modal_clears_orig_models():
+    """#3g：開 modal 要清 orig，否則新增 key 會錯帶上一條 key 嘅 models。"""
+    js = _inline_js(_html())
+    assert re.search(r"\$\('#cred-model-select'\)\.dataset\.orig\s*=\s*''", js), \
+        "openCredModal 冇清 dataset.orig"
+
+
+def test_model_select_offers_auto_wildcard():
+    """#3g：model 下拉要提供 auto 通配（router 當 wildcard），
+
+    否則自訂 gateway key 未跑 discovery 就冇辦法設 model → 永遠揀唔中（HC-CC-24 情況）。
+    """
+    js = _inline_js(_html())
+    assert '<option value="auto">' in js, "model 下拉冇 auto 通配選項"
+    assert js.count("optAuto") >= 2, "optAuto 要有 zh + en 兩份 i18n"

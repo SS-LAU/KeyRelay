@@ -114,7 +114,7 @@ export default function () {
  * upstream 全死時，單一用家請求最壞 = 30s×3 + 退避 ≈ 90s 先返 502。
  * 呢個 k6 腳本喺「健康 upstream」下驗證 SLA；但 degrade 場景最壞仍 ~90s。
  *
- * 建議（見 API_TESTING_PLAN.md）：加 PROXY_TOTAL_DEADLINE（例如 35s），
+ * 建議（見 API_TESTING_PLAN.md）：加 PROXY_TOTAL_DEADLINE（現預設 60s ＝ PROXY_TIMEOUT×2），
  * 令 handle() 喺總體時間到達時立即 return 504，唔使等足 3 次 30s。
  * 加咗之後，可以開以下 degrade 場景做 regression：
  *
@@ -122,7 +122,7 @@ export default function () {
  *     scenarios: {
  *       dead_upstream: { executor: 'constant-vus', vus: 1, duration: '2m' },
  *     },
- *     thresholds: { http_req_duration: ['p(100)<40000'] }, // 最壞 < 40s（total deadline 生效）
+ *     thresholds: { http_req_duration: ['p(100)<65000'] }, // 最壞 < 65s（total deadline 生效）
  *   };
- *   // 配搭一個 sleep 35s 嘅 stub upstream，斷言 proxy 喺 total deadline 內返 504
+ *   // 配搭一個 sleep 60s 嘅 stub upstream，斷言 proxy 喺 total deadline 內返 504
  */

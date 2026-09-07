@@ -1193,6 +1193,7 @@ const I18N = {
     budgetHint:'來源 /api/budget（per-key 每日 cost 上限 + 已用，超額即停用）',
     thCred:'憑證', thDailyCap:'每日上限', thUsed:'已用', thUsage:'用量', thStatus:'狀態',
     optUnbound:'— 未綁定 —', optTestFirst:'— 執行「測試」後自動填入 —',
+    optAuto:'auto · 通配（任何 model 都可以用呢條 key）',
     scanScanning:'掃描中…', scanFail:'掃描失敗：',
     agentEmpty:'手動填寫上方表單新增（例如 Codex / Claude Code / OpenCode 指向 127.0.0.1:18317）。點擊「掃描連接」即可即時探測各 Agent 的連通狀態與延遲。',
     userEmpty:'用上方表單新增 user（admin 或 viewer）。最後一個使用者不可刪除。',
@@ -1288,6 +1289,7 @@ const I18N = {
     budgetHint:'Source: /api/budget (daily per-key cap + used, over-limit = disable)',
     thCred:'Credential', thDailyCap:'Daily Cap', thUsed:'Used', thUsage:'Usage', thStatus:'Status',
     optUnbound:'— Unbound —', optTestFirst:'— Run "Test" to auto-fill —',
+    optAuto:'auto · wildcard (any model may use this key)',
     scanScanning:'Scanning…', scanFail:'Scan failed: ',
     agentEmpty:'Add agents manually via the form above (e.g., Codex / Claude Code / OpenCode → 127.0.0.1:18317). Click "Scan Connection" to probe connectivity and latency.',
     userEmpty:'Add users via the form above (admin or viewer). The last user cannot be deleted.',
@@ -1926,6 +1928,21 @@ async function editVaultCred(id){
     $('#c-expiry').value = k.expiry || '';
     $('#c-endpoint').value = k.endpoint_base_url || '';
     $('#c-secret').placeholder = '（留空＝保留原有 secret，填寫即覆蓋）';
+    /* 回填現有 model 清單。
+       唔做呢步嘅後果（實戰，HC-CC-24 中招）：modal 嘅 model 下拉得 placeholder，
+       saveCred 嘅 `models = model ? [model] : []` 會寫空陣列 →
+       條 key 冇 model → router 永遠揀唔中 → 變死 key，而且 UI 唔會報錯。 */
+    const _ms = $('#cred-model-select');
+    if(_ms){
+      const _cur = (k.models||[]).filter(Boolean);
+      const _autoOpt = _cur.includes('auto') ? '' : '<option value="auto">'+t('optAuto')+'</option>';
+      if(_cur.length){
+        _ms.innerHTML = '<option value="">'+t('optTestFirst')+'</option>' + _autoOpt
+          + _cur.map(m=>`<option value="${escHtml(m)}">${escHtml(m)}</option>`).join('');
+        _ms.value = _cur[0];
+      }
+      _ms.dataset.orig = _cur.join(',');
+    }
   }catch(e){ alert('載入失敗：'+String(e)); }
 }
 
@@ -1979,7 +1996,12 @@ function openCredModal(editId){
   $('#cred-err').textContent = '';
   const out = $('#cred-test-result');
   out.hidden = true; out.textContent = ''; out.className = 'cred-test-result';
-  $('#cred-model-select').innerHTML = '<option value="">'+t('optTestFirst')+'</option>';
+  /* auto = router 通配（router.py：key.models 含 "auto" → 任何 model 都揀到呢條 key），
+     畀自訂 gateway 未跑 discovery 都可以即刻用 */
+  $('#cred-model-select').innerHTML = '<option value="">'+t('optTestFirst')+'</option>'
+    + '<option value="auto">'+t('optAuto')+'</option>';
+  /* 原有 model 清單（editVaultCred 會填；saveCred 未揀新 model 時靠佢保留，避免靜默清空） */
+  $('#cred-model-select').dataset.orig = '';
   if(editId){
     $('#c-name').value=''; $('#c-provider').value='openai'; $('#c-cat').value=''; $('#c-tags').value='';
     $('#c-secret').value=''; $('#c-expiry').value=''; $('#c-endpoint').value='';
@@ -2022,7 +2044,8 @@ async function testCred(){
         if(a===verified) return -1; if(b===verified) return 1;
         return a.localeCompare(b);
       });
-      sel.innerHTML='<option value="">— 選擇模型 —</option>'+sorted.map(m=>
+      sel.innerHTML='<option value="">— 選擇模型 —</option>'
+        +'<option value="auto">'+t('optAuto')+'</option>'+sorted.map(m=>
         `<option value="${escHtml(m)}"${m===verified?' selected':''}>${escHtml(m)}</option>`).join('');
       /* auto-select verified model if user hasn't picked one yet */
       if(verified && !sel.value) sel.value = verified;
@@ -2055,7 +2078,9 @@ async function saveCred(){
   const expiry = ($('#c-expiry').value||'').trim();
   const endpoint_base_url = ($('#c-endpoint').value||'').trim();
   const model  = $('#cred-model-select').value || '';
-  const models = model ? [model] : [];
+  /* 未揀新 model（例如只改名 / 改分類）→ 保留原有清單，唔可以寫空陣列清空 */
+  const _origModels = ($('#cred-model-select').dataset.orig||'').split(',').filter(Boolean);
+  const models = model ? [model] : _origModels;
   if(!name){ $('#cred-err').textContent='名稱必填'; return; }
   if(!id && !secret){ $('#cred-err').textContent='請填 API Key / Token'; return; }
   try{

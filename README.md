@@ -10,7 +10,7 @@ KeyRelay 代理 `/v1/chat/completions` 等 LLM 請求，背後按供應商／模
 cd /Users/sum/Projects/KeyRelay
 . .venv/bin/activate
 KEYVAULT_OPENAI_URL=https://integrate.api.nvidia.com/v1 \
-KEYRELAY_PROXY_TOTAL_DEADLINE=35 \
+KEYRELAY_PROXY_TOTAL_DEADLINE=60 \
 python -m server.main
 # 預設 http://127.0.0.1:18317
 ```
@@ -52,7 +52,7 @@ k6 run tests/perf/chat_completions.js
 - `CLAUDE.md` — agent 協作慣例
 
 ## 開發者必讀約束
-- **性能超時已根治**：`PROXY_TOTAL_DEADLINE`（預設 35s，env `KEYRELAY_PROXY_TOTAL_DEADLINE` 可覆寫）令 `handle()` 總體超時即返 504，消除 `30s × 3` 級聯 hang。
+- **性能超時已根治**：`PROXY_TOTAL_DEADLINE`（預設 60s ＝ `PROXY_TIMEOUT`×2，env `KEYRELAY_PROXY_TOTAL_DEADLINE` 可覆寫）令 `handle()` 總體超時即返 504，消除 `30s × 3` 級聯 hang；60s 保留兩次 full attempt，唔會令 failover 未跑完就被 cut。
 - **vault 係 in-memory**：DEK 唔落碟，restart 無 key，proxy 返 503 直到重新開鎖。
 - **origin-guard**：跨站 / 錯 Origin 一律 403（DNS rebinding 防線），前端要同 Origin。
 - **pre-push hook**（ECC）會跑 pytest，test 唔可以掛才 push。

@@ -162,3 +162,21 @@ def test_total_deadline_kicks_in_under_retry_storm(client, monkeypatch):
     # 但 deadline 必然搶先，應遠低於無 deadline 嘅無限 retry。
     assert dur < 1.0, f"deadline 失效：proxy 用咗 {dur:.2f}s 仍未返"
     assert r.status_code in (502, 504), f"預期 502/504，實得 {r.status_code}: {r.text}"
+
+
+@pytest.mark.perf_sla
+def test_total_deadline_allows_two_full_attempts():
+    """deadline 至少要裝到兩次 full attempt，否則 failover 未跑完就被 cut → 假 504。
+
+    實戰（2026-09-07）：自訂 gateway upstream latency 實測 4.7–14.1s。
+    deadline 得 35s 時，第一次 attempt 食滿 PROXY_TIMEOUT=30s 就只剩 5s，
+    第二次（failover）連一次完整 round-trip 都唔夠 → 直接 504，
+    明明 retry 係可以救返。所以不變式：deadline ≥ PROXY_TIMEOUT × 2，
+    同時仍然要 < PROXY_TIMEOUT × MAX_ATTEMPTS（保住「消除 90s 級聯 hang」嘅初衷）。
+    """
+    assert config.PROXY_TOTAL_DEADLINE >= config.PROXY_TIMEOUT * 2, (
+        f"deadline {config.PROXY_TOTAL_DEADLINE}s 唔夠兩次 full attempt "
+        f"（PROXY_TIMEOUT={config.PROXY_TIMEOUT}s）→ failover 會被 cut")
+    assert config.PROXY_TOTAL_DEADLINE < config.PROXY_TIMEOUT * config.PROXY_MAX_ATTEMPTS, (
+        f"deadline {config.PROXY_TOTAL_DEADLINE}s 大到失去防 hang 意義 "
+        f"（上限應 < {config.PROXY_TIMEOUT * config.PROXY_MAX_ATTEMPTS}s）")

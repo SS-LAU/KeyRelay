@@ -27,7 +27,7 @@
 - 唔做移動端（桌面 / local proxy）
 
 ### 1.4 成功指標（SLA）
-- `PROXY_TOTAL_DEADLINE` 預設 35s（env `KEYRELAY_PROXY_TOTAL_DEADLINE` 可覆寫），總體超時即返 504
+- `PROXY_TOTAL_DEADLINE` 預設 60s（＝ `PROXY_TIMEOUT`×2，env `KEYRELAY_PROXY_TOTAL_DEADLINE` 可覆寫），總體超時即返 504
 - latency p50/p95/p99 契約（perf_sla marker）
 - 全 suite 零回退（pre-push hook 跑 pytest）
 
@@ -186,7 +186,7 @@
 ---
 
 ## 6. 非功能需求
-- **性能**：total deadline 35s；p95 契約；streaming tokens=None（UI 標註）
+- **性能**：total deadline 60s（兩次 full attempt）；p95 契約；streaming tokens=None（UI 標註）
 - **可用性**：always-on；restart 重開鎖；vault 鎖即 503
 - **併發**：50+ 並發驗證過（`test_concurrency.py`）
 - **可觀測性**：完整 API 契約露出
