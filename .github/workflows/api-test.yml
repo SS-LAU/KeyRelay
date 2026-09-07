@@ -47,19 +47,31 @@ jobs:
   # ── Job 2：負載 / 延遲 SLA（k6）─────────────────────────────────────────
   # 只喺提供 KEYRELAY_BASE_URL secret 時跑（staging / canary 環境）。
   # 冇配就自動 skip，唔會令 default push CI 紅。
+  #
+  # ⚠️ 踩坑（令 #1–#12 全部 run 秒紅嘅元兇）：
+  #   job 層 `if` **唔可以用 env 上下文**（官方 contexts 表：jobs.<job_id>.if
+  #   只准 github / needs / vars / inputs）→ 成個 workflow file 被判 invalid
+  #   → 0 個 job 開到、0s failure，log 亦搵唔到。
+  #   env 上下文只喺 **step 層** if 先用得，所以閘門要落返 step。
   performance:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    if: ${{ env.KEYRELAY_BASE_URL != '' }}
     env:
       KEYRELAY_BASE_URL: ${{ secrets.KEYRELAY_BASE_URL }}
       KEYRELAY_PROXY_TOKEN: ${{ secrets.KEYRELAY_PROXY_TOKEN }}
     steps:
       - uses: actions/checkout@v4
+        if: ${{ env.KEYRELAY_BASE_URL != '' }}
 
       - name: Setup k6
+        if: ${{ env.KEYRELAY_BASE_URL != '' }}
         uses: grafana/setup-k6-action@v1
 
       - name: k6 perf gate
+        if: ${{ env.KEYRELAY_BASE_URL != '' }}
         run: k6 run tests/perf/chat_completions.js
         # k6 threshold 唔過會非 0 退出 → 呢個 job fail → PR 被擋
+
+      - name: Skip notice
+        if: ${{ env.KEYRELAY_BASE_URL == '' }}
+        run: echo "KEYRELAY_BASE_URL 未配 → 跳過 k6 性能門禁（唔會令 CI 紅）"
