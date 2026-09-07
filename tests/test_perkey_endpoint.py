@@ -311,6 +311,15 @@ def test_auto_unlock_returns_none_when_keychain_empty(fake_keychain):
 # ==========================================================================
 # 6. Keychain 隔離 + 開機驗貨（防測試污染用家真 Keychain）
 # ==========================================================================
+def test_seal_canary_and_verify_dek():
+    """#3h：canary 用正確 DEK 解得開；錯 DEK 一定要 raise（呢個係驗貨嘅全部意義）。"""
+    dek = crypto.gen_dek()
+    db.seal_canary(dek)
+    assert db.verify_dek(dek) is True
+    with pytest.raises(Exception):
+        db.verify_dek(crypto.gen_dek())       # 另一條 DEK → GCM 認證失敗
+
+
 def test_keychain_cli_blocked_in_tests():
     """conftest 要擋住 `security` CLI —— 否則跑一次 suite 就用測試 DEK 覆寫真 Keychain。"""
     with pytest.raises(FileNotFoundError):
@@ -331,15 +340,8 @@ def test_startup_rejects_stale_keychain_dek(monkeypatch):
     monkeypatch.setattr(db, "auto_unlock", lambda: b"\x00" * 32)
     monkeypatch.setattr(db, "remove_dek_from_keychain", lambda: removed.setdefault("dek", True))
     monkeypatch.setattr(db, "remove_kek_from_keychain", lambda: removed.setdefault("kek", True))
-
-    _real_list_creds = db.list_creds
-
-    def _list_creds(dek, *a, **kw):
-        if dek == b"\x00" * 32:
-            raise Exception("InvalidTag")     # 模擬 DEK 對唔上
-        return _real_list_creds(dek, *a, **kw)
-
-    monkeypatch.setattr(db, "list_creds", _list_creds)
+    # 模擬 Keychain DEK 對唔上呢個 vault（canary / credential 都解唔開）
+    monkeypatch.setattr(db, "verify_dek", lambda dek: (_ for _ in ()).throw(Exception("InvalidTag")))
 
     with TestClient(_m.app, base_url="http://127.0.0.1:18317"):
         pass

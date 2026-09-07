@@ -151,13 +151,21 @@
     **刻意唔用 `monkeypatch` fixture**：autouse fixture 一 request monkeypatch 就改咗 teardown 順序，
     令 monkeypatch undo 排喺 `_reset` 之後 → `test_agent_token` 嘅 `POOL=_StubPool` 未還原
     → `engine.lock()` 撞 `AttributeError`（實測 2 errors）。改為手動 setattr + try/finally 還原。
-  - `server/main.py` `lifespan`：auto-unseal **加驗貨** —— `db.list_creds(dek)` 解唔開即當冇 DEK，
+  - `server/db.py`：加 `seal_canary(dek)`（用 DEK 加密 canary 落 `vault_meta.dek_canary`）
+    + `verify_dek(dek)`（解 canary；舊 vault 冇 canary 就解第一條 credential；都冇 → 當通過）。
+  - `server/main.py` `lifespan`：auto-unseal **加驗貨** —— `db.verify_dek(dek)` 解唔開即當冇 DEK，
     print 警告並 `remove_dek_from_keychain()` + `remove_kek_from_keychain()` 清走垃圾條目，
     vault 保持 LOCKED（唔再出現「UNLOCKED 但載唔到 pool」嘅假狀態）。
-- **測試**：`tests/test_perkey_endpoint.py` 加 2 個（`security` CLI 喺測試入面被擋 /
-  開機遇到錯 DEK → 保持 locked + 清條目 + `UNLOCKED["dek"] is None`）。
-- **自癒路徑**：清走垃圾條目後，用家**登入一次**即寫入正確 DEK，之後重啟恢復 auto-unseal。
-- **驗收**：`pytest` 全綠 **391 passed**；跑完 suite 再查 Keychain 條目唔會被改寫。
+  - `server/main.py`：`/api/setup` + `/api/login` 寫入 DEK 時同步 `db.seal_canary(dek)`。
+- **踩坑（重要）**：第一版驗貨用 `db.list_creds(dek)` —— **根本係 no-op**：
+  `list_creds` 完全唔解密（食咗 `dek` 參數但冇用），錯 DEK 一樣唔 raise
+  → 實測重啟後仍然 503。要有一個「只有正確 DEK 先解得開嘅值」先算驗到，即 canary。
+- **測試**：`tests/test_perkey_endpoint.py` 加 3 個（`security` CLI 喺測試入面被擋 /
+  canary round-trip + 錯 DEK 一定要 raise / 開機遇到錯 DEK → 保持 locked + 清條目
+  + `UNLOCKED["dek"] is None`）。
+- **自癒路徑**：清走垃圾條目後，用家**登入一次**即寫入正確 DEK + canary，之後重啟恢復 auto-unseal。
+  **實測（2026-09-07）**：重啟 → 開機自動偵測殘留錯 DEK → `DEK：已自動清除 ✅`。
+- **驗收**：`pytest` 全綠 **392 passed**；跑完 suite 再查 Keychain 條目唔會被改寫。
 - **狀態**：✅ 已實作（2026-09-07）。
 
 ---

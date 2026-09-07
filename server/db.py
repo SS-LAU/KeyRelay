@@ -78,6 +78,35 @@ def remove_kek_from_keychain() -> bool:
         return False
 
 
+def seal_canary(dek: bytes) -> None:
+    """用 DEK 加密一條 canary 落 vault_meta，畀開機時驗 DEK 真偽（#3h）。
+
+    點解要 canary：Keychain 入面可能殘留**錯嘅** DEK（例如跑測試寫入嘅測試 DEK），
+    單靠「讀到 DEK」唔足以證明佢解到呢個 vault；要有一個只有正確 DEK 先解得開嘅值。
+    canary 係密文，冇 DEK 就係廢 bytes，放 vault_meta 唔會洩漏。
+    """
+    ct = crypto.aead_encrypt(b"keyrelay-dek-canary-v1", dek)
+    meta_set("dek_canary", json.dumps(ct))
+
+
+def verify_dek(dek: bytes) -> bool:
+    """驗 DEK 係咪屬於呢個 vault。解唔開即 raise（caller 當 locked 處理）。
+
+    優先用 vault_meta 嘅 canary；舊 vault 冇 canary 就退而求其次解第一條 credential；
+    連 credential 都冇（全新 vault）→ 無從反證，當通過。
+    """
+    canary = meta_get("dek_canary")
+    if canary:
+        crypto.aead_decrypt(json.loads(canary), dek)
+        return True
+    with _conn() as c:
+        row = c.execute(
+            "SELECT enc_secret, secret_nonce FROM credentials LIMIT 1").fetchone()
+    if row:
+        crypto.aead_decrypt({"nonce": row["secret_nonce"], "ct": row["enc_secret"]}, dek)
+    return True
+
+
 def auto_unlock() -> Optional[bytes]:
     """嘗試從 Keychain 自動解鎖，返 DEK bytes / 失敗返 None。
 

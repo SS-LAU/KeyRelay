@@ -61,8 +61,9 @@ async def lifespan(app: "FastAPI"):
             # 驗貨：Keychain 入面嘅 DEK 可能係**過期／錯嘅**（例如跑測試時寫入嘅測試 DEK、
             # 或換過 DB 但 Keychain 未更新）。唔驗就會「vault 顯示 UNLOCKED 但 pool 載唔到」
             # → /v1/* 全部 503，病徵極難對。解唔開即當冇 DEK，並清走垃圾條目。
+            # 注意：唔可以用 db.list_creds 驗 —— 佢根本唔解密（食唔到 dek 參數）。
             try:
-                db.list_creds(_auto_dek)
+                db.verify_dek(_auto_dek)
             except Exception as e:
                 print(f"[keyrelay] auto-unseal 失敗：Keychain DEK 解唔開憑證"
                       f"（{type(e).__name__}）→ 當 locked 處理並清除殘留條目")
@@ -477,6 +478,7 @@ def api_setup(req: SetupReq):
     db.save_kek_to_keychain(db.crypto.derive_kek(req.password.encode("utf-8"), db.crypto._unb64(db.meta_get("salt"))))
     # Auto-unseal（多用戶 migrate 後嘅正確路徑）：已知 DEK 明文 → 直存 Keychain
     db.save_dek_to_keychain(dek)
+    db.seal_canary(dek)  # #3h：開機時用嚟驗 Keychain DEK 係咪屬於呢個 vault
     token = _jwt.create({"sub": admin_id, "role": "admin"}, _jwt.get_secret())
     # 全新 bootstrap 分支 recovery_key 有值；migrate 分支已 explicit 設 None（舊 vault 無 recovery key）
     return {"session": token, "csrf": token, "recovery_key": recovery_key,
@@ -498,6 +500,7 @@ def api_login(req: LoginReq):
     db.save_kek_to_keychain(db.crypto.derive_kek(req.password.encode("utf-8"), db.crypto._unb64(db.meta_get("salt"))))
     # Auto-unseal（多用戶 migrate 後嘅正確路徑）：已知 DEK 明文 → 直存 Keychain
     db.save_dek_to_keychain(dek)
+    db.seal_canary(dek)  # #3h：開機時用嚟驗 Keychain DEK 係咪屬於呢個 vault
     token = _jwt.create({"sub": u["id"], "role": u["role"]}, _jwt.get_secret())
     return {"session": token, "csrf": token, "role": u["role"]}
 
