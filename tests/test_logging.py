@@ -108,7 +108,7 @@ class _FakeStreamClient:
     def __init__(self, chunks):
         self._chunks = chunks
 
-    def stream(self, method, url, headers=None, json=None):
+    def stream(self, method, url, headers=None, json=None, **kwargs):
         return _FakeStream(self._chunks)
 
     async def aclose(self):

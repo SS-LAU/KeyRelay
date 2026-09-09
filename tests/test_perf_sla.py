@@ -180,3 +180,61 @@ def test_total_deadline_allows_two_full_attempts():
     assert config.PROXY_TOTAL_DEADLINE < config.PROXY_TIMEOUT * config.PROXY_MAX_ATTEMPTS, (
         f"deadline {config.PROXY_TOTAL_DEADLINE}s 大到失去防 hang 意義 "
         f"（上限應 < {config.PROXY_TIMEOUT * config.PROXY_MAX_ATTEMPTS}s）")
+
+
+# ---- QA_ASSESSMENT_REPORT #1：動態超時預算 ----------------------------------
+def test_compute_attempt_timeout_helper():
+    """_compute_attempt_timeout 單元：邊界值要啱。"""
+    f = engine._compute_attempt_timeout
+    # 無 deadline 約束 → base
+    assert f(0, 0, 30) == 30
+    assert f(100, 0, 30) == 30
+    # 充足剩餘 → min(base, 剩餘 - buffer)
+    assert f(0, 60, 30) == 30           # min(30, 58)=30
+    assert f(31, 60, 30) == 27          # min(30, 60-31-2)=27
+    assert f(0, 60, 30) == 30
+    # 剩餘唔夠 2s buffer → <= 0（caller 應 fail-fast）
+    assert f(59, 60, 30) <= 0           # 60-59-2 = -1
+    assert f(58.5, 60, 30) <= 0         # 60-58.5-2 = -0.5
+
+
+@pytest.mark.perf_sla
+def test_dynamic_budget_failfast_before_attempt(client, monkeypatch):
+    """動態 budget：剩餘預算已唔夠一個 buffer → 第一輪 attempt 都唔發出就 504。
+
+    證明動態 budget 係真·fail-fast（唔會再發一次注定被 deadline cut 嘅 upstream call，
+    即唔會 hang 足 PROXY_TIMEOUT）。注意：MockTransport 唔模擬真 socket 超時，
+    所以改為斷言「upstream call 根本冇發出」+「即時 504」。
+    """
+    import asyncio
+
+    s = _setup(client)
+    _add_key(client, s, "openai", ["gpt-4o"])
+    calls = {"n": 0}
+
+    async def _handler(request):
+        calls["n"] += 1
+        await asyncio.sleep(5)   # 若真嘅發出就會等待；但 budget 應在發出前 cut
+        return httpx.Response(200, json={"choices": [{"message": {"content": "x"}}], "usage": {}})
+
+    monkeypatch.setattr(config, "PROXY_TOTAL_DEADLINE", 1.0)   # 剩餘 < 2s buffer
+    monkeypatch.setattr(engine, "make_client",
+                        lambda p, *_a, **_k: httpx.AsyncClient(
+                            transport=httpx.MockTransport(_handler), base_url="http://mock"))
+
+    t0 = time.perf_counter()
+    r = client.post("/v1/chat/completions",
+                    json={"model": "gpt-4o", "messages": [{"role": "user", "content": "hi"}]},
+                    headers=_auth(s))
+    dur = time.perf_counter() - t0
+    assert r.status_code == 504, r.text
+    assert calls["n"] == 0, "動態 budget 失效：fail-fast 前已經發出 upstream call"
+    assert dur < 0.5, f"fail-fast 用咗 {dur:.2f}s，應即時"
+
+
+@pytest.mark.perf_sla
+def test_health_check_interval_default_stricter():
+    """QA_ASSESSMENT_REPORT #2：自動探活頻率要夠密以加速故障自愈。"""
+    assert config.HEALTH_CHECK_INTERVAL <= 15.0, (
+        f"HEALTH_CHECK_INTERVAL={config.HEALTH_CHECK_INTERVAL}s 太疏，"
+        f"唔符合「加速故障自愈」建議（≤15s）")

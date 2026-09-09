@@ -119,6 +119,19 @@ def make_client(provider: str, endpoint_base_url: str = "") -> httpx.AsyncClient
                              verify=config.VERIFY_UPSTREAM_TLS, trust_env=False)
 
 
+def _compute_attempt_timeout(elapsed: float, deadline: float, base: float, buffer: float = 2.0) -> float:
+    """動態超時預算（QA_ASSESSMENT_REPORT #1）。
+
+    每次 upstream attempt 嘅 httpx timeout 取 `min(base, deadline - elapsed - buffer)`：
+      - `deadline <= 0` → 冇 budget 約束，直接用 base（PROXY_TIMEOUT）
+      - 剩餘唔夠一個 buffer（return <= 0）→ caller 應 fail-fast 504，
+        唔好再發一次注定會被 deadline cut 嘅 upstream call
+    """
+    if deadline <= 0:
+        return base
+    return min(base, deadline - elapsed - buffer)
+
+
 def proxy_metrics() -> dict:
     """Expose metrics snapshot for /api/metrics endpoint (C1)."""
     return _metrics.metrics.snapshot()
@@ -402,14 +415,29 @@ async def handle(provider: str, incoming_body: dict, client: httpx.AsyncClient |
     task_type = "reasoning" if "o1" in requested_model or "o3" in requested_model or "o4" in requested_model else "chat"
 
     while controller.can_attempt():
-        # Phase 6：總體 deadline 檢查——每一輪 retry 開頭先 check，超時即返 504 唔再 retry。
-        # 預防 PROXY_TIMEOUT=30s × PROXY_MAX_ATTEMPTS=3 = 90s 級聯 hang。
-        if _total_deadline > 0 and (time.perf_counter() - _t0_total) > _total_deadline:
-            last_err = ProxyError(504, f"total deadline {_total_deadline}s exceeded")
-            _log("total_deadline_exceeded", request_id=controller.request_id,
-                 attempt=controller.attempt, elapsed_ms=round((time.perf_counter() - _t0_total) * 1000, 2),
-                 deadline_s=_total_deadline)
-            break
+        # Phase 6：總體 deadline + 動態超時預算（QA_ASSESSMENT_REPORT #1）
+        # 橫跨所有 attempts + backoff，預防 PROXY_TIMEOUT × MAX_ATTEMPTS 級聯 hang。
+        # 動態預算：每次 attempt 嘅 upstream timeout 取 min(PROXY_TIMEOUT, 剩餘 - 2s buffer)；
+        # 剩餘唔夠一個 buffer 就 fail-fast 504，唔好再發一次注定被 deadline cut 嘅 upstream call
+        #（否則 deadline 等於裝飾：第一次 attempt 食 30s 再被 cut，結果一樣等到 deadline 先返）。
+        if _total_deadline > 0:
+            _elapsed = time.perf_counter() - _t0_total
+            if _elapsed > _total_deadline:
+                last_err = ProxyError(504, f"total deadline {_total_deadline}s exceeded")
+                _log("total_deadline_exceeded", request_id=controller.request_id,
+                     attempt=controller.attempt, elapsed_ms=round(_elapsed * 1000, 2),
+                     deadline_s=_total_deadline)
+                break
+            _attempt_timeout = _compute_attempt_timeout(_elapsed, _total_deadline, config.PROXY_TIMEOUT)
+            if _attempt_timeout <= 0:
+                last_err = ProxyError(504, "deadline budget exhausted: "
+                                           f"{(_total_deadline - _elapsed):.1f}s left < 2s buffer")
+                _log("deadline_budget_exhausted", request_id=controller.request_id,
+                     attempt=controller.attempt,
+                     remaining_ms=round((_total_deadline - _elapsed) * 1000, 2))
+                break
+        else:
+            _attempt_timeout = config.PROXY_TIMEOUT
         # Phase 2A: use Router for model+key selection
         rtr = _router.get_router()
         if rtr is None:
@@ -462,7 +490,7 @@ async def handle(provider: str, incoming_body: dict, client: httpx.AsyncClient |
                 ag = db.get_agent(agent_id)
                 if ag:
                     headers["X-KeyRelay-Agent"] = ag["name"]  # 強制 overwrite，防 client spoof
-            resp = await cl.post(path, headers=headers, json=body)
+            resp = await cl.post(path, headers=headers, json=body, timeout=_attempt_timeout)
         except Exception as e:
             action = classifier.classify(None, None, e)
             await _apply_failure(action, key, None)
@@ -548,6 +576,7 @@ async def handle_stream(provider: str, incoming_body: dict, client: httpx.AsyncC
     created = client is None
     cl = client
     _t0 = time.perf_counter()
+    _total_deadline = getattr(config, "PROXY_TOTAL_DEADLINE", 0.0)
 
     # Phase 2A: track failed key IDs for cross-provider fallback
     failed_key_ids: set[str] = set()
@@ -556,6 +585,19 @@ async def handle_stream(provider: str, incoming_body: dict, client: httpx.AsyncC
 
     try:
         while controller.can_attempt():
+            # Phase 6：總體 deadline + 動態超時預算（與 handle() 同款；SSE 一經開流就唔會中途切 key，
+            # 所以 budget 只影響「未開流前」嘅 attempt 選擇；開流後交由 per-attempt timeout 兜底）。
+            if _total_deadline > 0:
+                _elapsed = time.perf_counter() - _t0
+                if _elapsed > _total_deadline:
+                    yield _sse_error(504, f"total deadline {_total_deadline}s exceeded")
+                    return
+                _attempt_timeout = _compute_attempt_timeout(_elapsed, _total_deadline, config.PROXY_TIMEOUT)
+                if _attempt_timeout <= 0:
+                    yield _sse_error(504, "deadline budget exhausted")
+                    return
+            else:
+                _attempt_timeout = config.PROXY_TIMEOUT
             # Phase 2A: use Router for model+key selection
             rtr = _router.get_router()
             if rtr is None:
@@ -607,7 +649,7 @@ async def handle_stream(provider: str, incoming_body: dict, client: httpx.AsyncC
                 if ag:
                     headers["X-KeyRelay-Agent"] = ag["name"]  # 強制 overwrite，防 client spoof
             try:
-                async with cl.stream("POST", path, headers=headers, json=body) as resp:
+                async with cl.stream("POST", path, headers=headers, json=body, timeout=_attempt_timeout) as resp:
                     if resp.status_code != 200:
                         raw = await resp.aread()
                         text = raw.decode("utf-8", "replace")

@@ -226,6 +226,27 @@
 
 ---
 
+### #3k · QA_ASSESSMENT_REPORT 三項門禁整改  [P1 · 質量門禁]  ✅ 已實作
+- **來源**：`docs/testing/QA_ASSESSMENT_REPORT.md`（`TRC-QA-KEYRELAY-20260910-01`，門禁 YELLOW 附條件放行）。
+- **報告三項建議 → 處理**：
+  1. **動態超時預算（P1，真做）**：`server/proxy/engine.py` 加 `_compute_attempt_timeout(elapsed, deadline, base, buffer=2.0)`
+     → 每次 attempt 嘅 upstream `timeout = min(PROXY_TIMEOUT, 剩餘 - 2s buffer)`；剩餘唔夠 buffer 就 **fail-fast 504，唔再發無望嘅 upstream call**。
+     `handle()` 同 `handle_stream()` 兩條路徑都用：retry loop 開頭 check + `cl.post(..., timeout=...)` / `cl.stream(..., timeout=...)`。
+     ⚠️ 順手改咗兩個測試 fake client（`_CapClient.post` / `_FakeStreamClient.stream`）要收 `**kwargs`——
+     佢哋本嚟冇收 `timeout`，真 `httpx.AsyncClient` 收得，mock 唔收就 `TypeError` 被當 transport failure。
+  2. **健康探活頻率（P1，做）**：`server/config.py` 個 `HEALTH_CHECK_INTERVAL` 默認 **30 → 15s**（env `KEYRELAY_HEALTH_CHECK_INTERVAL` 仍可覆寫），加速故障自愈。
+  3. **CI 整合 perf SLA（已滿足，唔使加）**：查 `pytest.ini` → 無 `-m` 過濾、`testpaths=tests`；CI `api-test.yml` 跑 `pytest -q --cov=server`
+     → `tests/test_perf_sla.py` **已經喺 functional job 全量跑**。加多一次 standalone 步係重複，冇做。
+- **測試**：`tests/test_perf_sla.py` 加 3 個——`_compute_attempt_timeout` 單元（邊界值）、
+  `test_dynamic_budget_failfast_before_attempt`（剩餘 < buffer → 第一輪 attempt 都唔發出就 504 + upstream call 數=0）、
+  `test_health_check_interval_default_stricter`（≤15s）；`test_config_defaults` 修正為 15.0。
+  ⚠️ MockTransport **唔模擬真 socket 超時**，所以「partial timeout 真係 cut 中途」冇法喺 in-process 測試證，靠 helper 單元 + fail-fast 門禁兩層 cover。
+- **驗收**：`pytest` 全綠 **398 passed**（含新增 3 + 修正 1）；`node --check` 唔適用（呢輪冇改 JS）。
+- **報告其他聲稱核對**：報告話「295+ 測試」——實際現時 **398**；報告話「已設 60s deadline」——即我哋 #3g 嗰次，一致 ✅。
+- **狀態**：✅ 已實作（2026-09-10）。
+
+---
+
 ## 開放問題（待拍板）
 - **指紋開鎖（Touch ID）→ 唔做（2026-09-07 拍板）**：單人機、冇其他 user、restart 已經免密碼，
   四個位密碼已足夠。技術方案已記錄（A. WebAuthn PRF ／ B. macOS `SecAccessControlBiometryCurrentSet`），

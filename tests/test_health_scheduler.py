@@ -33,7 +33,7 @@ def _setup_and_login():
 
 def test_config_defaults():
     assert config.HEALTH_CHECK_ENABLED is True
-    assert config.HEALTH_CHECK_INTERVAL == 30.0
+    assert config.HEALTH_CHECK_INTERVAL == 15.0
     assert "openai" in config.HEALTH_CHECK_BASE_URLS
     assert "anthropic" in config.HEALTH_CHECK_BASE_URLS
     # google / custom 無固定 endpoint → 跳過（唔探活）

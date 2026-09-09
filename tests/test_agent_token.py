@@ -100,7 +100,7 @@ def test_proxy_guard_accepts_per_agent_token(client):
 class _CapClient:
     def __init__(self):
         self.calls = []
-    async def post(self, path, headers=None, json=None):
+    async def post(self, path, headers=None, json=None, **kwargs):
         self.calls.append({"headers": dict(headers or {})})
         return httpx.Response(200, json={
             "choices": [{"message": {"role": "assistant", "content": "hi"}}],
