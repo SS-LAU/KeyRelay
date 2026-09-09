@@ -41,6 +41,34 @@ def test_token_not_plaintext():
     assert configgen.TOKEN_PLACEHOLDER in masked
 
 
+def test_claude_code_base_url_has_no_v1_suffix():
+    """#3j 回歸：ANTHROPIC_BASE_URL **唔可以**帶 /v1。
+
+    Anthropic SDK 會自己 append `/v1/messages` → 帶 /v1 會變 `/v1/v1/messages`
+    → 405，Claude Code 完全開唔到（2026-09-07 Milestone B Exit Gate 實測）。
+    """
+    cfg = configgen.build_client_config(provider="claude-code")
+    assert "ANTHROPIC_BASE_URL=http://127.0.0.1:18317\n" in cfg, cfg
+    assert "/v1" not in cfg.split("ANTHROPIC_BASE_URL=")[1].split("\n")[0]
+
+
+def test_claude_code_strips_user_supplied_v1():
+    """用家直接抄 openai 嗰條 `.../v1` 都要自動剝走。"""
+    cfg = configgen.build_client_config(base_url="http://127.0.0.1:18317/v1",
+                                        provider="claude-code")
+    assert "ANTHROPIC_BASE_URL=http://127.0.0.1:18317\n" in cfg, cfg
+    # reveal-once 路徑都要一樣
+    full = configgen.build_client_config_with_token("http://host:1234/v1/", "x" * 64,
+                                                    provider="claude-code")
+    assert "ANTHROPIC_BASE_URL=http://host:1234\n" in full, full
+
+
+def test_openai_config_still_uses_v1():
+    """OpenAI-compatible 客戶端反而**要** /v1，唔好一刀切剝走。"""
+    cfg = configgen.build_client_config(provider="openai-compatible")
+    assert "OPENAI_BASE_URL=http://127.0.0.1:18317/v1\n" in cfg, cfg
+
+
 def test_default_config_has_no_token_shape():
     """預設 config 唔可以出現 64-hex / sk- 形態嘅 token（連 shape 都唔可以有）。"""
     cfg = configgen.build_client_config()

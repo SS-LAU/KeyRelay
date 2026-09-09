@@ -17,7 +17,28 @@ _TOKEN_SHAPE_RE = re.compile(r"\b[0-9a-f]{64}\b|sk-[A-Za-z0-9_\-]{20,}|sk-ant-[A
 
 
 def proxy_base_url(host: str = "127.0.0.1", port: int = 18317) -> str:
+    """OpenAI-compatible 客戶端用嘅 base_url（**含** /v1）。"""
     return f"http://{host}:{port}/v1"
+
+
+def proxy_root_url(host: str = "127.0.0.1", port: int = 18317) -> str:
+    """Claude Code / Anthropic SDK 用嘅 base_url（**唔可以**含 /v1）。
+
+    實戰（2026-09-07，Milestone B Exit Gate）：Anthropic SDK 會自己 append
+    `/v1/messages`，所以 `ANTHROPIC_BASE_URL` 只能畀 root。畀足 `.../v1` 會變
+    `POST /v1/v1/messages` → **405 Method Not Allowed**，Claude Code 直接開唔到。
+    """
+    return f"http://{host}:{port}"
+
+
+def _normalize_base_url(base_url: str, provider: str) -> str:
+    """claude-code：剝走多餘嘅 /v1 尾綴（用家可能直接抄 openai 嗰條 URL）。"""
+    if provider == "claude-code":
+        b = (base_url or "").rstrip("/")
+        if b.endswith("/v1"):
+            return b[:-3]
+        return b or proxy_root_url()
+    return base_url or proxy_base_url()
 
 
 def _validate_provider(provider: str) -> str:
@@ -32,7 +53,7 @@ def build_client_config(base_url: str | None = None, provider: str = "openai-com
     供 `GET /api/proxy-config` 使用，後端層保證唔漏 plaintext。
     """
     _validate_provider(provider)
-    base_url = base_url or proxy_base_url()
+    base_url = _normalize_base_url(base_url, provider)
     if provider == "openai-compatible":
         return (
             "# KeyRelay 鑰驛 — OpenAI-compatible client 設定\n"
@@ -55,7 +76,7 @@ def build_client_config_with_token(base_url: str, token: str, provider: str = "o
     token 只經參數傳入，唔落碟、唔落 log；前端 copy 後即清 DOM。
     """
     _validate_provider(provider)
-    base_url = base_url or proxy_base_url()
+    base_url = _normalize_base_url(base_url, provider)
     if provider == "openai-compatible":
         return (
             f"OPENAI_BASE_URL={base_url}\n"

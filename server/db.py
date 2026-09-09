@@ -37,7 +37,13 @@ def _b64_kek(s: str) -> bytes:
 
 def save_kek_to_keychain(kek: bytes) -> bool:
     """將 KEK 存入 macOS Keychain。成功 True / 失敗 False（跨平台兼容）。
-    唔用 -T 限制：macOS 會喺首次讀取時要求 TouchID/密碼授權（更安全）。"""
+
+    ⚠️ 唔好假設讀取會彈 TouchID／密碼 prompt：實測（2026-09-07）headless server
+    直接 `security find-generic-password -w` 就讀到，冇任何 prompt。
+    Keychain 提供嘅係「磁碟加密 + 用戶已登入 session」級別保護，**唔係 per-read
+    生物驗證**。要真·生物驗證要另做（#3i：WebAuthn PRF / SecAccessControl），
+    用戶 2026-09-07 拍板暫緩（單人機、無其他 user、restart 已免密碼）。
+    """
     try:
         b64 = _kek_b64(kek)
         subprocess.run(
@@ -112,8 +118,8 @@ def auto_unlock() -> Optional[bytes]:
 
     兩條路徑（優先序）：
       A) DEK 直存（_KEYCHAIN_SVC_DEK）——多用戶 migrate 後嘅正確做法。
-         login 時已知 DEK 明文，直接交畀 macOS Keychain 保護（Keychain 本身已加密，
-         且首次讀取會要求 TouchID／用戶授權）。
+         login 時已知 DEK 明文，直接交畀 macOS Keychain 保護（Keychain 本身已加密）。
+         注意：實測讀取**唔會**彈 TouchID prompt（見 save_kek_to_keychain 註解）。
       B) 舊 KEK 派生（向下相容單密碼 vault）——用 KEK 解 meta.enc_dek。
 
     點解要 A：多用戶架構（Phase 2D-1）下 DEK 係按用戶加密存放，

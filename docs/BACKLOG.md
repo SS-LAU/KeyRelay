@@ -211,7 +211,26 @@
 
 ---
 
+### #3j · Config Generator 嘅 Claude Code 設定係壞嘅（`/v1/v1/messages` → 405）  [P1 · bug]  ✅ 已實作
+- **發現途徑**：Milestone B Exit Gate（真實 Claude Code E2E），見 `docs/milestones/Milestone-B-exit-gate.md`。
+- **病徵**：用家照 UI「客戶端設定」複製出嚟嘅 `ANTHROPIC_BASE_URL=http://127.0.0.1:18317/v1`
+  → Anthropic SDK 再 append `/v1/messages` → `POST /v1/v1/messages` → **405 Method Not Allowed**
+  → Claude Code 完全開唔到。
+- **根因**：`configgen.proxy_base_url()` 係為 OpenAI-compatible 設計（要 `/v1`），
+  claude-code 分支直接照抄，兩者語義唔同（Anthropic SDK 自己加 `/v1`）。
+- **做咗**：加 `proxy_root_url()`（冇 `/v1`）+ `_normalize_base_url()`（claude-code 一律剝 `/v1`
+  尾綴，用家手抄錯都救得返；openai-compatible 保留 `/v1`）；masked 同 reveal-once 兩條路徑都用。
+- **測試**：`tests/test_config.py` 加 3 個（claude-code 唔帶 `/v1` / 剝走用家手抄嘅 `/v1` /
+  openai 仍然要 `/v1`）。
+- **驗收**：`pytest` 全綠 **395 passed**；實測 `claude -p` 經 KeyRelay 返 `KR-E2E-OK`。
+
+---
+
 ## 開放問題（待拍板）
+- **指紋開鎖（Touch ID）→ 唔做（2026-09-07 拍板）**：單人機、冇其他 user、restart 已經免密碼，
+  四個位密碼已足夠。技術方案已記錄（A. WebAuthn PRF ／ B. macOS `SecAccessControlBiometryCurrentSet`），
+  日後威脅模型變咗先做。**副作用**：`server/db.py` 兩條「讀取會彈 TouchID」嘅註解已證實係錯嘅
+  （headless 直接讀到），已修正為「Keychain 只提供磁碟加密 + 已登入 session 級別保護」。
 - price-compare 頁 UI 範圍（input 形式 / 結果表）
 - WebDAV 備份：✅ 已做（B4，默認關、env 自配、第二層 AES-256-GCM 加密）。**設定頁 UI 未做**——見 B4【假設-需驗證】，要嘅話另開 ticket。
 - viewer 縮範圍：前端 #7 ✅ + 後端 owner-scoping #3d ✅ 均已落實。
