@@ -292,9 +292,15 @@ class Router:
         return sorted(alt_models, key=cost_key)[0]
 
     def get_available_models(self) -> list[dict]:
-        """供 /v1/models 用：聚合所有 healthy key 的 model。"""
+        """供 /v1/models 用：聚合所有 healthy key 的 model。
+
+        auto 通配 key（models=['auto']）可以服務「任何 model」→ 貢獻已知 universe 入面嘅
+        所有 model，等 Claude Code 靠 /v1/models 發現得返可用 model（原本 skip 'auto'
+        → auto key 完全唔見喺 /v1/models）。若無任何 concrete model（得 auto key 單孖），
+        就貢獻 MODEL_CAPABILITIES 全目錄，等 CC 都有嘢可以揀。
+        """
         healthy = self._filter_healthy_keys()
-        models = {}
+        models: dict[str, dict] = {}
         for k in healthy:
             for m in k.models or []:
                 if m == "auto":
@@ -311,6 +317,25 @@ class Router:
                             "context": cap.get("context", 0),
                         }
                     }
+        # auto 通配 key：貢獻已知 universe（任何 model 都服務到）
+        auto_keys = [k for k in healthy if "auto" in (k.models or [])]
+        if auto_keys:
+            universe = list(models.keys()) or list(MODEL_CAPABILITIES.keys())
+            for m in universe:
+                if m in models:
+                    continue
+                cap = self._get_capability(m)
+                prov = (cap.get("providers") or ["keyvault"])[0] if cap else "keyvault"
+                models[m] = {
+                    "id": m,
+                    "object": "model",
+                    "provider": prov,
+                    "owned_by": "keyvault",
+                    "capabilities": {
+                        "type": cap.get("type", "chat"),
+                        "context": cap.get("context", 0),
+                    }
+                }
         return list(models.values())
 
 
