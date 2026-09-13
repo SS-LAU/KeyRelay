@@ -1992,6 +1992,7 @@ function escHtml(s){ return String(s).replace(/[&<>"]/g, m => ({'&':'&amp;','<':
 function openCredModal(editId){
   const m = $('#cred-modal');
   if(!m){ console.error('cred-modal 標記缺失'); return; }
+  m.dataset.editId = editId || '';   // 編輯模式記低 cid，「測試」掣用嚟寫 discovered_models
   $('#cred-modal-title').textContent = editId ? t('modalEditKey') : t('modalNewKey');
   $('#cred-err').textContent = '';
   const out = $('#cred-test-result');
@@ -2035,7 +2036,8 @@ async function testCred(){
   out.hidden=false; out.className='cred-test-result';
   out.textContent='測試中…（發送至 '+(endpoint||'系統預設 upstream')+'）';
   try{
-    const r=await api('POST','/api/vault/validate',{secret,endpoint,provider,model});
+    const editId = $('#cred-modal').dataset.editId || '';
+    const r=await api('POST','/api/vault/validate', editId ? {secret,endpoint,provider,model,cid:Number(editId)} : {secret,endpoint,provider,model});
     const sel=$('#cred-model-select');
     if(r.models && r.models.length){
       const verified = r.verified_model || '';

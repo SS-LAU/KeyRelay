@@ -1151,6 +1151,24 @@ def discover_cred(dek: bytes, cred_id: int) -> dict:
     return result
 
 
+def write_cred_discovered_models(cred_id: int, models: list) -> None:
+    """「測試」掣（/api/vault/validate，existing cid）拉到嘅 model 清單寫入 discovered_models。
+
+    唔使撳第二次「偵測」掣。只寫 discovered_models + discovered_at；失敗（解密/鎖）唔 raise，
+    避免拖累 validate。models 空就 caller 自己唔好叫（避免清走既有 discovery）。
+    """
+    import datetime as _dt
+    now = _dt.datetime.now(_dt.timezone.utc).isoformat()
+    try:
+        with _conn() as c:
+            c.execute(
+                "UPDATE credentials SET discovered_models=?, discovered_at=?, updated_at=? WHERE id=?",
+                (json.dumps(models or []), now, now, cred_id),
+            )
+    except Exception:
+        pass
+
+
 def update_cred(dek: bytes, cred_id: int, name: str, category: str, tags: list, secret: str, expiry: str,
                 provider: str = "openai", models: list = None, owner_id: int = None,
                 priority: int = 0, weight: int = 1, endpoint_base_url: str = "", pricing_json: dict = None) -> None:

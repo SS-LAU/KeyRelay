@@ -150,6 +150,98 @@ def test_models_endpoint(client):
     assert any(m["provider"] == "anthropic" for m in r.json()["data"])
 
 
+# ---------------- B：validate 寫入 discovered_models（唔使撳兩次「偵測」）----------------
+def test_validate_persists_discovered_models_for_existing_cid(client):
+    """「測試」掣（existing cid）拉到 model 要寫入 discovered_models；pre-save（無 cid）唔寫。
+    用 stdlib loopback mock upstream（唔使 respx / 唔 patch httpx，避免影響 TestClient）。"""
+    import json as _json
+    import http.server
+    import threading
+
+    captured = {}
+
+    class _Handler(http.server.BaseHTTPRequestHandler):
+        def _send(self, code, obj):
+            body = _json.dumps(obj).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            if self.path.rstrip("/").endswith("/v1/models"):
+                self._send(200, {"data": [{"id": "gpt-4o"}, {"id": "gpt-5"}]})
+            else:
+                self._send(404, {})
+
+        def do_POST(self):
+            if self.path.rstrip("/").endswith("/v1/chat/completions"):
+                self._send(200, {"choices": [{"message": {"content": "hi"}}]})
+            else:
+                self._send(404, {})
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), _Handler)
+    port = srv.server_address[1]
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    endpoint = f"http://127.0.0.1:{port}/v1"
+
+    try:
+        s = _setup(client)
+        rc = client.post("/api/vault",
+                         json={"name": "openai-key", "secret": "sk-openai-123",
+                               "provider": "openai", "models": ["gpt-4o"]},
+                         headers=_admin_headers(s))
+        assert rc.status_code == 200, rc.text
+        cid = rc.json()["id"]
+
+        # 有 cid → 寫入 discovered_models
+        r = client.post("/api/vault/validate",
+                        json={"secret": "sk-openai-123", "endpoint": endpoint,
+                              "provider": "openai", "cid": cid},
+                        headers=_admin_headers(s))
+        assert r.status_code == 200, r.text
+        assert r.json()["ok"] is True
+        cred = client.get(f"/api/vault/{cid}", headers=_admin_headers(s)).json()
+        assert "gpt-4o" in _json.loads(cred["discovered_models"])
+
+        # 無 cid（新增 key 模式）→ 唔寫 DB（existing key 嘅 discovered_models 唔變）
+        before = client.get(f"/api/vault/{cid}", headers=_admin_headers(s)).json()["discovered_models"]
+        client.post("/api/vault/validate",
+                    json={"secret": "sk-openai-123", "endpoint": endpoint, "provider": "openai"},
+                    headers=_admin_headers(s))
+        after = client.get(f"/api/vault/{cid}", headers=_admin_headers(s)).json()["discovered_models"]
+        assert before == after
+    finally:
+        srv.shutdown()
+
+
+# ---------------- C：/v1/models 列出 auto 通配 key 可服務嘅 model ----------------
+def test_models_endpoint_includes_auto_wildcard_models(client):
+    """auto 通配 key 要令 concrete model 都出現喺 /v1/models（原本 skip 'auto' → 搵唔到）。"""
+    s = _setup(client)
+    _add_key(client, s, "openai", ["gpt-4o", "gpt-5"])
+    _add_key(client, s, "anthropic", ["auto"])   # 通配
+    r = client.get("/v1/models", headers={"Authorization": f"Bearer {s['proxy_token']}"})
+    assert r.status_code == 200
+    ids = {m["id"] for m in r.json()["data"]}
+    assert {"gpt-4o", "gpt-5"} <= ids
+
+
+def test_models_endpoint_auto_alone_lists_catalog(client):
+    """單孖 auto key（無 concrete model）唔可以 0 清單 → 貢獻 MODEL_CAPABILITIES 全目錄。"""
+    s = _setup(client)
+    _add_key(client, s, "openai", ["auto"])
+    r = client.get("/v1/models", headers={"Authorization": f"Bearer {s['proxy_token']}"})
+    assert r.status_code == 200
+    data = r.json()["data"]
+    assert len(data) > 0
+    assert any(m["id"] in ("gpt-4o", "gpt-4o-mini", "claude-sonnet-4-0") for m in data)
+
+
 # ---------------- A6 lock clears pool ----------------
 def test_lock_clears_keypool_state(client):
     s = _setup(client)

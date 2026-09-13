@@ -1110,15 +1110,18 @@ def api_vault_discover(request: Request, cid: int, dek: bytes = Depends(_auth)):
 
 
 class ValidateReq(BaseModel):
-    """Pre-save 驗證用：未存檔嘅 key + endpoint。"""
+    """Pre-save 驗證用：未存檔嘅 key + endpoint。
+    cid 可選：existing credential 編輯模式傳入，咁「測試」掣會順便寫入
+    discovered_models（唔使撳第二次「偵測」）。冇 cid（新增 key）就唔寫 DB。"""
     secret: str = ""
     endpoint: str = ""        # 用家提供嘅 API Base URL（寫唔寫 /v1 都得）
     provider: str = "openai"
     model: str = ""           # 可選：指定用邊個 model 做驗證；唔填＝自動試頭幾個
+    cid: Optional[int] = None  # 可選：existing credential id；有就寫 discovered_models
 
 
 @app.post("/api/vault/validate")
-def api_vault_validate(req: ValidateReq, dek: bytes = Depends(_auth)):
+def api_vault_validate(request: Request, req: ValidateReq, dek: bytes = Depends(_auth)):
     """Pre-save 驗證：用家提供 secret + endpoint → 直接 probe upstream，證明 key 200 + 拉真·模型列表。
 
     用途：「新增 Key」modal 撳「測試」時先驗 key 掂唔掂、同埋拉到該帳號真正用得到嘅 model id。
@@ -1168,6 +1171,16 @@ def api_vault_validate(req: ValidateReq, dek: bytes = Depends(_auth)):
                 models_err = f"/v1/models 返 {r.status_code}"
     except _httpx.HTTPError as e:
         models_err = f"連唔到：{type(e).__name__}"
+
+    # ---- 寫入 discovered_models（得 existing cid 先寫；pre-save 測試唔寫）----
+    # 「測試」掣同「偵測」掣一樣持久化 model 清單 → 用家唔使撳兩次。
+    # models 空（e.g. anthropic /v1/models 無清單）就唔寫，避免清走既有 discovery。
+    if req.cid is not None and models:
+        try:
+            if _owns(req.cid, request.state.uid, request.state.role):
+                db.write_cred_discovered_models(req.cid, models)
+        except Exception:
+            pass  # validate 唔可以因為 persist 失敗而炸 caller
 
     # ---- Step 2：auth probe —— POST /v1/chat/completions（先至真正證到 key 有冇效）----
     # 實測（NVIDIA）：真 key → 200；壞 key → 403 "Authorization failed"。
