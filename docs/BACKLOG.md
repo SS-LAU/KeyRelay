@@ -247,6 +247,20 @@
 
 ---
 
+### #3l · Milestone B 次要 bug 整改（validate 寫 discovered_models + /v1/models 列 auto）  [P2 · 質量]  ✅ 已實作
+- **來源**：`docs/milestones/Milestone-B-exit-gate.md`「次要（未開 ticket）」兩項，+ 收 Milestone B Exit Gate（YELLOW→GREEN）。
+- **做咗（B）**：`ValidateReq` 加 `cid`；`/api/vault/validate` 拉到 model 後，existing cid（編輯模式）順便寫
+  `discovered_models`（`db.write_cred_discovered_models` 新 helper）→ 用家唔使撳第二次「偵測」。
+  前端 edit modal（`openCredModal`）記低 `editId` → 「測試」掣傳 `cid`。
+- **做咗（C）**：`router.get_available_models` 改兩 pass——`auto` 通配 key 貢獻「已知 universe」所有 model
+  （無 concrete model 時退運 `MODEL_CAPABILITIES` 全目錄）→ Claude Code 靠 `/v1/models` 發現得返可用 model。
+- **測試**：`tests/test_proxy.py` 加 3 個——validate 有 cid 寫 / 無 cid 唔寫（stdlib loopback mock upstream，
+  唔使 respx）；`/v1/models` 含 auto key model；單孖 auto key 出全目錄。
+- **驗收**：`pytest` 全綠 **401 passed**；Milestone B Exit Gate 翻 GREEN（可關）。
+- **環境項（冇做）**：upstream hcnsec 部分 model 無 channel（`claude-3-7-sonnet-latest` 503 / `claude-sonnet-4-5` 502）→ 等 upstream 跟進。
+
+---
+
 ## 開放問題（待拍板）
 - **指紋開鎖（Touch ID）→ 唔做（2026-09-07 拍板）**：單人機、冇其他 user、restart 已經免密碼，
   四個位密碼已足夠。技術方案已記錄（A. WebAuthn PRF ／ B. macOS `SecAccessControlBiometryCurrentSet`），
