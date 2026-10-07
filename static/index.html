@@ -1219,7 +1219,7 @@ const I18N = {
     crumbUsers:'Phase 2D · 多 user 管理（admin 專用）',
     crumbSvc:'Phase 2E · M2M 長期憑證（admin 專用）',
     crumbSettings:'Phase 3 · 本地設定',
-    crumbTrends:'Phase 3 · 趨勢 / 匯出', crumbPrice:'Phase 3.1 · 比價'
+    crumbTrends:'Phase 3 · 趨勢 / 匯出', crumbPrice:'Phase 3.1 · 比價', crumbBalances:'Phase 2F · 帳戶餘額面板（per-key quota）'
   },
   en: {
     brand:'KeyRelay', brandSub:'Gateway · Local First',
@@ -1315,7 +1315,7 @@ const I18N = {
     crumbUsers:'Phase 2D · Multi-user management (admin only)',
     crumbSvc:'Phase 2E · M2M long-lived tokens (admin only)',
     crumbSettings:'Phase 3 · Local settings',
-    crumbTrends:'Phase 3 · Trends / Export', crumbPrice:'Phase 3.1 · Compare'
+    crumbTrends:'Phase 3 · Trends / Export', crumbPrice:'Phase 3.1 · Compare', crumbBalances:'Phase 2F · Account balances (per-key quota)'
   }
 };
 const LANG_KEY = 'kr_lang';
@@ -2933,8 +2933,9 @@ function setView(v){
   $('#view-price').style.display = v==='price'?'block':'none';
   $('#view-settings').style.display = v==='settings'?'block':'none';
   $('#view-search').style.display = v==='search'?'block':'none';
-  $('#view-title').textContent = v==='vault'?t('vaultTitle'):v==='agents'?t('agentsTitle'):v==='search'?t('navSearch'):v==='users'?t('navUsers'):v==='service-tokens'?t('navSvcTok'):v==='settings'?t('navSettings'):v==='trends'?t('navTrends'):v==='price'?t('navPrice'):t('dashTitle');
-  $('#view-crumb').textContent = v==='vault'?t('crumbVault'):v==='agents'?t('crumbAgents'):v==='search'?t('crumbSearch'):v==='users'?t('crumbUsers'):v==='service-tokens'?t('crumbSvc'):v==='settings'?t('crumbSettings'):v==='trends'?t('crumbTrends'):v==='price'?t('crumbPrice'):t('crumbDash');
+  $('#view-balances').style.display = v==='balances'?'block':'none';
+  $('#view-title').textContent = v==='vault'?t('vaultTitle'):v==='agents'?t('agentsTitle'):v==='search'?t('navSearch'):v==='users'?t('navUsers'):v==='service-tokens'?t('navSvcTok'):v==='settings'?t('navSettings'):v==='trends'?t('navTrends'):v==='price'?t('navPrice'):v==='balances'?t('hBalances'):t('dashTitle');
+  $('#view-crumb').textContent = v==='vault'?t('crumbVault'):v==='agents'?t('crumbAgents'):v==='search'?t('crumbSearch'):v==='users'?t('crumbUsers'):v==='service-tokens'?t('crumbSvc'):v==='settings'?t('crumbSettings'):v==='trends'?t('crumbTrends'):v==='price'?t('crumbPrice'):v==='balances'?t('crumbBalances'):t('crumbDash');
   if(v==='agents') loadAgents();
   if(v==='search') loadSearch();
   if(v==='users') loadUsers();
@@ -2942,6 +2943,7 @@ function setView(v){
   if(v==='service-tokens') loadServiceTokens();
   if(v==='vault'){ const ph=$('#peek-hint'); if(ph) ph.hidden=true; }
   if(v==='price') loadPriceCompare();
+  if(v==='balances') loadBalances();
 }
 function goVault(targetId){
   setView('vault');

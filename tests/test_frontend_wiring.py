@@ -216,3 +216,20 @@ def test_model_select_offers_auto_wildcard():
     js = _inline_js(_html())
     assert '<option value="auto">' in js, "model 下拉冇 auto 通配選項"
     assert js.count("optAuto") >= 2, "optAuto 要有 zh + en 兩份 i18n"
+
+
+def test_setview_toggles_every_nav_view():
+    """每個 nav 嘅 data-view 都要有 ① #view-<v> element ② setView() 嘅 display 切換。
+
+    2026-10-07 實戰（真 Chrome 重現）：『餘額』（data-view="balances"）漏咗 setView 接線 →
+    一撳所有 view 全部隱藏（全屏空白），同漏 </div> 嘅病徵同類。守死「新增 view 記得接線」。
+    """
+    html = _html()
+    js = _inline_js(html)
+    nav_views = sorted(set(re.findall(r'data-view="([a-z][a-z0-9-]*)"', html)))
+    assert nav_views, "nav 冇搵到任何 data-view"
+    for v in nav_views:
+        assert f'id="view-{v}"' in html, f"缺 #view-{v} element"
+        assert re.search(rf"\$\('#view-{re.escape(v)}'\)\.style\.display", js), (
+            f"setView() 冇切換 #view-{v} 嘅 display（撳咗會全部隱藏）"
+        )
