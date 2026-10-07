@@ -3011,6 +3011,7 @@ async function load(){
     }finally{
       $('#m-sr').classList.remove('sk');
       btn.classList.remove('spin');
+      flashRefreshDone(btn);
     }
     $('#app-version').textContent = 'v' + APP_VERSION + ' · DEMO';
     return;
@@ -3051,7 +3052,20 @@ async function load(){
   }finally{
     $('#m-sr').classList.remove('sk');
     btn.classList.remove('spin');
+    flashRefreshDone(btn);
   }
+}
+
+/* refresh 完成反饋：spin 淨係閃半秒好難察覺 → 完成後喺按鈕文字位閃「✓ HH:MM:SS」1.5 秒。
+   只改 span 子節點（svg 係 sibling），唔會重蹈 textContent 鏟走 svg 嘅覆轍。 */
+function flashRefreshDone(btn){
+  if(!btn) return;
+  const lbl = btn.querySelector('span[data-i18n="refresh"]');
+  if(!lbl || btn.dataset.flashBusy) return;
+  btn.dataset.flashBusy = '1';
+  const orig = lbl.textContent;
+  lbl.textContent = '✓ ' + new Date().toTimeString().slice(0,8);
+  setTimeout(()=>{ lbl.textContent = orig; delete btn.dataset.flashBusy; }, 1500);
 }
 
 /* ---------- Login / Setup UI ---------- */

@@ -324,3 +324,20 @@ def test_metrics_grid_cards_equal_width():
         assert m.group(1) == 'span4', f"#{mid} 用 {m.group(1)}，頂排 3 張卡要等闊 span4"
     m = re.search(r'<div class="panel (span\d+)" id="m-tokens"', html)
     assert m and m.group(1) == 'span12', "Token 用量卡應該 span12 全寬"
+
+
+def test_refresh_visible_feedback():
+    """refresh 完成後要有可見反饋（✓ 時間戳），唔可以淨係 spin 半秒無聲消失。
+
+    用戶報「refresh 冇反應」——headless 證實有打 /api/metrics，但完成後零反饋 → 觀感上等於死掣。
+    守法：flashRefreshDone() 要存在，而且只改 span 子節點（svg 係 sibling，唔可以剷走）。
+    """
+    html = _html()
+    assert 'function flashRefreshDone(' in html, "缺 flashRefreshDone() → refresh 完成後冇可見反饋"
+    # 兩個 load() 分支（demo / live）嘅 finally 都要 call
+    finallys = re.findall(r"finally\{[^}]*\}", html, re.S)
+    called = [f for f in finallys if 'flashRefreshDone' in f]
+    assert len(called) >= 2, f"flashRefreshDone 只喺 {len(called)} 個 finally block 出現（要 demo + live 兩個）"
+    # 只可以改 span[data-i18n=refresh] 子節點，唔可以對成個 btn 做 textContent
+    fn = html[html.index('function flashRefreshDone('):html.index('/* ---------- Login / Setup UI')]
+    assert "btn.textContent" not in fn, "flashRefreshDone 用 btn.textContent 會剷走 svg"
