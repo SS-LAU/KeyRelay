@@ -31,12 +31,20 @@
       var btn = document.getElementById('theme-toggle');
       if(btn) btn.title = '主題：' + themeNames[next] + ' · Switch Theme';
     }
-    var btn = document.getElementById('theme-toggle');
-    if(btn){
-      btn.addEventListener('click', function(){ setTheme(); });
+    /* 呢段 script 喺 <head> 跑，#theme-toggle 仲未 render → 直接 getElementById 會係 null。
+       要等 DOM ready 先綁，否則主題掣永遠冇反應（2026-10-07 實戰 bug）。 */
+    function bindThemeToggle(){
+      var btn = document.getElementById('theme-toggle');
+      if(!btn) return;
+      btn.addEventListener('click', function(){
+        /* 要傳當前主題入去，否則每次都由 'github' 起跳 → 永遠跳去 github-hc 唔會循環 */
+        setTheme(document.documentElement.getAttribute('data-theme') || 'github');
+      });
       var cur = localStorage.getItem('kr_theme');
       if(cur && themes.indexOf(cur) >= 0) btn.title = '主題：' + themeNames[cur] + ' · Switch Theme';
     }
+    if(document.readyState === 'loading'){ document.addEventListener('DOMContentLoaded', bindThemeToggle); }
+    else{ bindThemeToggle(); }
   }catch(e){}
 })();
 </script>
@@ -165,6 +173,7 @@ body{
 .tbtn:hover{border-color:var(--signal);color:var(--signal)}
 .tbtn svg{width:15px;height:15px;flex:none}
 .app.sidebar-collapsed .side{width:56px}
+.app.sidebar-collapsed{grid-template-columns:56px 1fr} /* grid 軌道要跟住縮，唔係 main 攞唔返 172px 空間 */
 .brand{display:flex;align-items:center;gap:11px;padding:var(--s1) var(--s2) var(--s5);border-bottom:1px solid var(--line)}
 .brand .logo{width:34px;height:34px;background:linear-gradient(145deg,var(--signal),var(--signal-2));
   display:grid;place-items:center;color:#03211c;font-weight:800;font-size:15px;
@@ -810,11 +819,11 @@ tr.flash td{animation:flash 1.6s ease}
         <!-- Metrics -->
         <div class="shead" data-page-node-id="EpPjQ4u10IZOh67UGKkgeT"><h2 data-i18n="dashHMetrics" data-page-node-id="3P7bQnZFTvpRzY9cCuq6hn">營運指標</h2><span class="hint" data-page-node-id="CPs3CgFvdfmVqvtnzI6rgs">來源 /api/metrics（只記 metadata，絕不記 secret）</span></div>
         <div class="grid" id="metrics-grid" data-page-node-id="Lz8LhduiKMuw7dgghEOfpv">
-          <div class="panel span3" id="m-success" data-page-node-id="rmfjvOIJRffQa30liXdIhr">
+          <div class="panel span4" id="m-success" data-page-node-id="rmfjvOIJRffQa30liXdIhr">
             <div class="pk" data-page-node-id="8IdCmQfT969GYu8O17nyOj">成功率</div><div class="pv signal" id="m-sr" data-page-node-id="syGaf9yey5nGfPPwufnO2E">—</div>
             <div class="pmeta" id="m-sr-meta" data-page-node-id="alaEu81pgyUoBItH7FguQv">總請求 —</div>
           </div>
-          <div class="panel span5" id="m-latency" data-page-node-id="L6jgLPX9pzjQsES5WcNfXl">
+          <div class="panel span4" id="m-latency" data-page-node-id="L6jgLPX9pzjQsES5WcNfXl">
             <div class="pk" data-page-node-id="JCHSY3q6smwuYhz3rUKmgh">延遲（毫秒）</div>
             <div class="lat-row" data-page-node-id="vKJqTicDjVDcxzMLiXKhld"><span class="lab" data-page-node-id="olzCKtBzSkSvV3iSapBBbz">p50</span><span class="lat-bar" data-page-node-id="ZMROLB7QyrTYnpsHrHsjTp"><i id="b-p50" data-page-node-id="mPc5VG3q5DRCcYvjc9RlKU"></i></span><span class="val" id="v-p50" data-page-node-id="wa3PvvcJxG3qD5A3wFufFz">—</span></div>
             <div class="lat-row" data-page-node-id="xXANhIoMMxf9TECAuDr5qR"><span class="lab" data-page-node-id="6lcb7UWy7xHpE4Koc15mDE">p95</span><span class="lat-bar" data-page-node-id="tNcls3V0AMM2SO2REsEKRz"><i id="b-p95" data-page-node-id="P7wrp1SAIP2ROeScJ92jCA"></i></span><span class="val" id="v-p95" data-page-node-id="wCRqoS78XVF42xkxAv03w6">—</span></div>
@@ -1373,7 +1382,6 @@ function setLang(l){
     else if(k==='settings')s.textContent=t('navSettings');else if(k==='trends')s.textContent=t('navTrends');
   });
   /* Update buttons */
-  var rb=document.getElementById('refresh-btn'); if(rb) rb.textContent=t('refresh');
   var tb=document.getElementById('cred-test'); if(tb) tb.textContent=t('btnTest');
   var ab=document.getElementById('agent-scan'); if(ab) ab.textContent=t('btnScan');
   /* Dynamic labels: token usage rows (data-i18n spans handled by applyI18n above) */
@@ -2973,7 +2981,7 @@ function goVault(targetId){
 }
 document.querySelectorAll('.nav a').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();setView(a.dataset.view);}));
 document.getElementById('pc-compare').addEventListener('click', loadPriceCompare);
-$('#lock-btn').addEventListener('click',()=>alert('（原型）實際會 call POST /api/lock 清走 DEK 並返回認證頁。'));
+/* lock-btn 真 handler 喺下面（POST /api/lock → 清 session → 返登入頁）；舊原型 alert 已刪 */
 /* 憑證庫 priority/weight 即時編輯：委派到 #vault-body（容器常駐，重渲染唔甩 listener） */
 $('#vault-body').addEventListener('change', e=>{
   const t=e.target;

@@ -280,3 +280,47 @@ def test_dashboard_layout_responsive():
     assert 'repeat(auto-fit' in html, "kpi-row / dash-grid 冇用 auto-fit → 唔會隨 viewport 自動回流"
     assert 'class="dash-grid"' in html, "首頁 5 個 section 缺並排 grid 容器（dash-grid）"
     assert '.dash-grid{' in html, "CSS 冇定義 .dash-grid 嘅 auto-fit 欄"
+
+
+def test_topbar_buttons_wiring():
+    """2026-10-07 四個 topbar 掣實戰 bug 回歸守衛。
+
+    - 🎨 theme-toggle：head script 喺 <head> 跑嗰陣 button 未 render → 冇 listener → 冇反應。
+      守法：head 主題 script 必須有 DOMContentLoaded 綁定 + setTheme 要傳當前主題（否則永遠跳 github-hc）。
+    - ☰ side-toggle：.app 係 grid，collapse 只改 .side 闊度唔改軌道 → main 攞唔返空間。
+      守法：必須有 .app.sidebar-collapsed{grid-template-columns:56px 1fr}。
+    - refresh-btn：i18n 手動 rb.textContent=... 會剷走內面個 svg → spin 動畫唔見（觀感「冇反應」）。
+      守法：唔可以再出現「refresh-btn'); if(rb) rb.textContent」呢類全量覆寫。
+    - lock-btn：舊原型 alert handler 同真 handler 疊住雙重觸發。
+      守法：只可以有一個 lock-btn click 綁定（真 handler：POST /api/lock）。
+    """
+    html = _html()
+    # theme toggle：DOMContentLoaded 綁定 + 當前主題傳入 setTheme
+    head_script = html[html.index('<script>'):html.index('</script>', html.index('setTheme'))]
+    assert 'DOMContentLoaded' in head_script, "head 主題 script 冇等 DOM ready → #theme-toggle 冇 listener（🎨 冇反應）"
+    assert re.search(r"setTheme\(document\.documentElement\.getAttribute\('data-theme'\)", html), \
+        "setTheme 冇傳當前主題 → 每次撳都由 github 起跳，永遠鎖死 github-hc 唔會循環"
+    # sidebar collapse：grid 軌道要跟住縮
+    assert '.app.sidebar-collapsed{grid-template-columns:56px 1fr}' in html, \
+        "缺 .app.sidebar-collapsed grid 軌道規則 → 收起側欄後 main 攞唔返 172px 空間（冇褪位）"
+    # refresh btn：i18n 唔可以全量 textContent 覆寫（會剷走 svg → spin 動畫消失）
+    assert "refresh-btn'); if(rb) rb.textContent" not in html, \
+        "refresh-btn i18n 用 textContent 全量覆寫 → 剷走 svg → spin 動畫唔見（refresh 觀感冇反應）"
+    # lock btn：只可以有真 handler，唔可以有原型 alert 疊住
+    lock_bindings = len(re.findall(r"\$\('#lock-btn'\)\.addEventListener", html))
+    assert lock_bindings == 1, f"lock-btn 有 {lock_bindings} 個 click handler（原型 alert 同真 handler 疊住雙重觸發）"
+    assert "（原型）實際會 call POST /api/lock" not in html, "lock-btn 原型 alert 殘留"
+
+
+def test_metrics_grid_cards_equal_width():
+    """營運指標（Operations Metrics）4 張卡闊度要一致：頂排 3 張等闊 span4 + Token 卡 span12。
+
+    之前用 span3/span5/span4 混雜 → 每張卡闊度都唔同（用戶報「每1卡片都唔同」觀感雜亂）。
+    """
+    html = _html()
+    for mid in ('m-success', 'm-latency', 'm-fail'):
+        m = re.search(rf'<div class="panel (span\d+)" id="{mid}"', html)
+        assert m, f"缺 #{mid} 卡"
+        assert m.group(1) == 'span4', f"#{mid} 用 {m.group(1)}，頂排 3 張卡要等闊 span4"
+    m = re.search(r'<div class="panel (span\d+)" id="m-tokens"', html)
+    assert m and m.group(1) == 'span12', "Token 用量卡應該 span12 全寬"
