@@ -158,13 +158,21 @@ def test_html_declares_default_theme():
 
 # ---------------------------------------------------------------- B5 #2 per-provider readiness
 
-def test_provider_readiness_strip_exists_and_wired():
-    """B5 #2：per-provider readiness strip 容器要存在，且 inline JS 有 reference。"""
+def test_provider_readiness_container_exists_and_wired():
+    """B5 #2：provider readiness chips 容器要存在（收喺「已註冊 Keys」KPI 卡內），且 inline JS 有 reference。
+
+    2026-10-07 用家指令「擺位企理，冇必要就唔好擺喺一頁」：獨立 prov-strip 已移除，
+    chips 改為 #kpi-keys 卡內嘅 .kpi-prov 容器。
+    """
     html, js = _html(), _inline_js(_html())
-    assert 'id="prov-strip"' in html, "冇 provider readiness strip 容器"
+    assert 'id="prov-strip"' not in html, "獨立 prov-strip 應已移除（chips 收埋去 KPI 卡）"
     assert 'id="prov-chips"' in html, "冇 prov-chips 容器"
-    assert "#prov-strip" in js, "prov-strip 冇喺 JS 入面 reference"
+    assert 'class="kpi kpi-with-prov" id="kpi-keys"' in html, "kpi-keys 未標記為收埋 chips 嘅卡"
     assert "#prov-chips" in js, "prov-chips 冇喺 JS 入面 reference"
+    # 三個帳戶級控件都應該喺 sidebar 內（品牌行 ☰ + 帳戶區 EN/🎨/Lock）
+    assert 'class="tbtn sb-fold" id="side-toggle"' in html, "☰ 未搬入 sidebar 品牌行"
+    assert 'class="acct-actions"' in html, "EN/🎨/Lock 未搬入 sidebar 帳戶區"
+    assert 'id="theme-toggle"' in html and 'id="lang-toggle"' in html and 'id="lock-btn"' in html, "sidebar 帳戶區控件缺失"
 
 
 @pytest.mark.parametrize("st", ("operational", "degraded", "down"))

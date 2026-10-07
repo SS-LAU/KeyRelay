@@ -196,8 +196,23 @@ body{
 .user-info .un{font-weight:600;color:var(--txt)}
 .user-info .rl-badge{font:10px var(--font-mono);color:var(--key)}
 
-/* ---------- main ---------- */
-.main{padding:var(--s5) var(--s6);display:flex;flex-direction:column;gap:var(--s5);overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--line-2) transparent}
+/* ---------- sidebar-embedded controls（品牌行 ☰ + 帳戶區 EN/🎨/Lock） ---------- */
+.brand .sb-fold{margin-left:auto;width:28px;height:28px;justify-content:center;padding:0}
+.acct-actions{display:flex;flex-direction:column;gap:5px;width:100%;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.acct-actions .sb-act{justify-content:flex-start;padding:6px 9px}
+.acct-actions .sb-act svg{width:13px;height:13px}
+.ver-row{margin-top:auto}
+.kpi.kpi-with-prov{display:flex;flex-direction:column}
+.kpi .kpi-prov{margin-top:auto;padding-top:10px;max-height:74px;overflow:auto;scrollbar-width:thin}
+.kpi .kpi-prov:empty{display:none;padding-top:0}
+.side.collapsed .sb-fold,.side.collapsed .acct-actions,.side.collapsed .ver-row{display:none}
+.side.collapsed .user-identity{flex-direction:column;gap:0}
+@media(min-width:1024px){
+  .user-identity{align-items:flex-start}
+  .acct-actions{flex-direction:row;width:auto;margin-top:0;padding-top:0;border-top:none;gap:6px}
+  .acct-actions .sb-act{width:100%;justify-content:center}
+}
+/* ---------- main ---------- */.main{padding:var(--s5) var(--s6);display:flex;flex-direction:column;gap:var(--s5);overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--line-2) transparent}
 .topbar{display:flex;align-items:center;gap:var(--s3);padding-bottom:var(--s3);border-bottom:1px solid var(--line);margin-bottom:var(--s5)}
 .topbar .ttl{font-size:16px;font-weight:650}
 .topbar .crumb{font-size:12px;color:var(--txt-3)}
@@ -300,8 +315,6 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,[t
 .kpi.degraded .k-dot{background:var(--warn)} .kpi.degraded .k-val{color:var(--warn)}
 .kpi.info .k-dot{background:var(--unknown)}
 /* B5 #2 per-provider readiness strip */
-.prov-strip{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 14px}
-.prov-strip[hidden]{display:none}
 .prov-lbl{font:600 11.5px var(--font-mono);letter-spacing:.5px;color:var(--txt-3);text-transform:uppercase}
 .prov-chips{display:flex;gap:8px;flex-wrap:wrap}
 .prov-chip{display:inline-flex;align-items:center;gap:6px;font:500 12px var(--font-sans);padding:3px 10px;border-radius:99px;border:1px solid var(--line);background:var(--panel-2);color:var(--txt-2)}
@@ -713,7 +726,8 @@ tr.flash td{animation:flash 1.6s ease}
   <div class="app" data-page-node-id="U6A2pTl6bm3BoZL3VPsnuF">
     <!-- ===== sidebar ===== -->
     <aside class="side" data-page-node-id="yjYvzromd3camnPlMXXgI7">
-      <div class="brand" data-page-node-id="V0uzeyGSso6Y1QLx2E6aGc"><div class="logo" data-page-node-id="Ee71rDgiRYXQkdpnrVehZw">K</div><div data-page-node-id="wmZehSgbakD8RNVyTgGqNp"><div class="nm" data-page-node-id="8OtjibxqQiZkCjK6OFAa0F">KeyRelay</div><div class="tg" data-i18n="brandSub" data-page-node-id="FnAOVt7BtGoVJ29iYuGLYG">鑰驛 · Local Gateway</div></div></div>
+      <div class="brand" data-page-node-id="V0uzeyGSso6Y1QLx2E6aGc"><div class="logo" data-page-node-id="Ee71rDgiRYXQkdpnrVehZw">K</div><div data-page-node-id="wmZehSgbakD8RNVyTgGqNp"><div class="nm" data-page-node-id="8OtjibxqQiZkCjK6OFAa0F">KeyRelay</div><div class="tg" data-i18n="brandSub" data-page-node-id="FnAOVt7BtGoVJ29iYuGLYG">鑰驛 · Local Gateway</div></div>
+        <button class="tbtn sb-fold" id="side-toggle" title="收起／展開側欄 · Collapse / Expand sidebar" data-page-node-id="Z87x2XSxxiLcyfO7mZHr6z">☰</button></div>
       <nav class="nav" data-page-node-id="YX7rjLXBPyG6xFU2yIoWL1">
         <a data-view="dashboard" class="active" data-page-node-id="Uor5cSuJa1gvoig5P9SLdM">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" data-page-node-id="USHne90zDMNsRceOz6GJMX"><rect x="3" y="3" width="7" height="9" rx="1" data-page-node-id="kAz1GdAMoGWYLHtZu0L0LZ"/><rect x="14" y="3" width="7" height="5" rx="1" data-page-node-id="jq4jkbJYjQkktpxbl6utuS"/><rect x="14" y="12" width="7" height="9" rx="1" data-page-node-id="GLVhl0RtHJb8K2SQCKaIVm"/><rect x="3" y="16" width="7" height="5" rx="1" data-page-node-id="mu3AG4e8S09rmkAN6Jk4cV"/></svg>
@@ -749,22 +763,23 @@ tr.flash td{animation:flash 1.6s ease}
       <div class="user-identity" data-page-node-id="MLJUyuZ6JxCUufLd6AxVoX">
         <div class="user-avatar" id="sidebar-avatar" title="當前登入用戶 · Current user identity" data-page-node-id="CmLjC8aNGckY9sOHAu9tWH">A</div>
         <div class="user-info" data-page-node-id="9eZzpVProR8EC0ZGjJBG1b"><span class="un" id="sidebar-username" data-page-node-id="TGXqL9s5kPKlENsYnecBhV">admin</span><span class="rl-badge" id="sidebar-role" data-page-node-id="fDYhMXuEzuPcvq1Ycx7i6r">ADMIN</span></div>
-        <div style="padding:0 14px 10px;font-size:10px;color:var(--txt-3);letter-spacing:.5px" id="app-version" data-page-node-id="8ZQhMdtU1MqAnXxUCr65yS"></div>
+        <div class="acct-actions">
+          <button class="tbtn sb-act" id="lang-toggle" title="Switch Language / 切換語言" data-page-node-id="UamKtaDFMhwU6ATy4ilTaD">EN</button>
+          <button class="tbtn sb-act" id="theme-toggle" title="切換主題 · Switch Theme" data-page-node-id="themeToggleBtn01">🎨</button>
+          <button class="tbtn sb-act" id="lock-btn" title="鎖定 · Lock" data-page-node-id="WTFcqrTWb8aK3Jsap3cvW1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span data-i18n="lock">鎖定</span></button>
+        </div>
+        <div class="ver-row" style="padding:0 12px 10px;font-size:10px;color:var(--txt-3);letter-spacing:.5px" id="app-version" data-page-node-id="8ZQhMdtU1MqAnXxUCr65yS"></div>
       </div>
     </aside>
 
     <!-- ===== main ===== -->
     <section class="main" data-page-node-id="bYuwjxTrcA3xeyrEu5sbJK">
       <div class="topbar" data-page-node-id="kBILrwXCGExsgoeI8SW3ad">
-        <button class="tbtn" id="side-toggle" title="收起／展開側欄 · Collapse / Expand sidebar" data-page-node-id="Z87x2XSxxiLcyfO7mZHr6z">☰</button>
-        <button class="tbtn" id="lang-toggle" title="Switch Language / 切換語言" data-page-node-id="UamKtaDFMhwU6ATy4ilTaD">EN</button>
-        <button class="tbtn" id="theme-toggle" title="切換主題 · Switch Theme" data-page-node-id="themeToggleBtn01">🎨</button>
         <div data-page-node-id="CFpMliXNV60Fpco4n4rWxK"><div class="ttl" id="view-title" data-page-node-id="L71sxUR6Cq70Habitn8L6z">儀表板</div><div class="crumb" id="view-crumb" data-page-node-id="cPWPBBNocFC1VdC42g9qhx">營運概覽 · 本地優先</div></div>
         <div class="spacer" data-page-node-id="qwIiDAECDrFxmMbE07R2iX"></div>
         <button class="tbtn" id="refresh-btn" title="重新整理 · Refresh" data-page-node-id="W2SAqkwhcPpcpx9wnbCbaM">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" data-page-node-id="IZ90VCPUlwZmNmtB2cI215"><path d="M21 12a9 9 0 1 1-2.6-6.4M21 3v6h-6" data-page-node-id="7s9aPpbxVX6im9YZfSk3Ez"/></svg>
           <span data-i18n="refresh" data-page-node-id="15c7COLbjlz5KjjN9mZdKK">重新整理</span></button>
-        <div class="tbtn lock" id="lock-btn" title="鎖定 · Lock" data-i18n="lock" data-page-node-id="WTFcqrTWb8aK3Jsap3cvW1">鎖定</div>
       </div>
 
       <!-- ============ DASHBOARD VIEW ============ -->
@@ -788,23 +803,18 @@ tr.flash td{animation:flash 1.6s ease}
         <div class="dash-hero" data-page-node-id="pMe0HCbkBRM1H7DneeyzjN">
           <div data-page-node-id="2hmphnFw8nBDptYTIxltKa"><div class="dh-title" data-page-node-id="ChiGwA5uUC4NA2Ca0QZHTU">KeyRelay 鑰驛</div><div class="dh-sub" data-page-node-id="Hty13zIYiKdBZQxw6YKndx">Local Gateway · 本地優先</div><span class="dh-badge" data-page-node-id="LT7kC6KarhgHy1sMSoIzzk">🔒 本地優先 · AES-256-GCM 加密</span></div>
           <div class="dh-spacer" data-page-node-id="dFp7JJ31Y7MXDh77XlaJ7e"></div>
-          <span class="dh-ver" id="dh-ver" data-page-node-id="yec2DKvVvos1XcDINfzYGX">v2.1.0</span>
+
           <button class="dh-add" id="dh-add" type="button" data-role="admin" data-page-node-id="td6M6X4PY6BnnrNGVIo10C">＋ 新增 Key</button>
         </div>
 
         <!-- 4 張 KPI 卡 -->
         <div class="kpi-row" data-page-node-id="GoqUOQAQ646ARyZj8efFuu">
           <div class="kpi" id="kpi-gw" data-page-node-id="aYEkD10dJJLWBr6qsAaHHA"><div class="k-top" data-page-node-id="47DP8ulrKYnMH73LX9r5Ky"><span class="k-dot" data-page-node-id="s4cvt6EPRghJwlwkBKB08f"></span>Gateway 狀態</div><div class="k-val" id="kpi-gw-val" data-page-node-id="DH0iB7xSaywqQqlrPCeeQ8">—</div><div class="k-sub" id="kpi-gw-sub" data-page-node-id="k4v2RjG2CTP5Z4s7k1BXsW">—</div></div>
-          <div class="kpi" id="kpi-keys" data-page-node-id="VfmGGkiY4uptr0tycAdBEd"><div class="k-top" data-page-node-id="QDcZi4cp05NWUpxMUBKvi2"><span class="k-dot" data-page-node-id="EBMja8xFCkDJetBH1km3Ew"></span>已註冊 Keys</div><div class="k-val" id="kpi-keys-val" data-page-node-id="72qtThnaIPbNAijWVYO8DV">0</div><div class="k-sub" id="kpi-keys-sub" data-page-node-id="daVUCjIjZK3zh7aVNtF9a1">—</div></div>
+          <div class="kpi kpi-with-prov" id="kpi-keys" data-page-node-id="VfmGGkiY4uptr0tycAdBEd"><div class="k-top" data-page-node-id="QDcZi4cp05NWUpxMUBKvi2"><span class="k-dot" data-page-node-id="EBMja8xFCkDJetBH1km3Ew"></span>已註冊 Keys</div><div class="k-val" id="kpi-keys-val" data-page-node-id="72qtThnaIPbNAijWVYO8DV">0</div><div class="k-sub" id="kpi-keys-sub" data-page-node-id="daVUCjIjZK3zh7aVNtF9a1">—</div><div class="prov-chips kpi-prov" id="prov-chips" aria-hidden="true"></div></div>
           <div class="kpi" id="kpi-need" data-page-node-id="QDWIGJ2FVBSgYLVne4YRR9"><div class="k-top" data-page-node-id="r0Fp2zFEqLQdvdDg82uMd4"><span class="k-dot" data-page-node-id="QYXGe8UC7S81fnFK9KuyuP"></span>待處理項目</div><div class="k-val" id="kpi-need-val" data-page-node-id="Osg0D2uZ5mWaSS8yUxtSrF">0</div><div class="k-sub" id="kpi-need-sub" data-page-node-id="gNj6m90waF2aOtiLwLtHM0">全部正常</div></div>
           <div class="kpi info" id="kpi-sec" data-page-node-id="BY6a8d4VHfFkOxRqKWxi10"><div class="k-top" data-page-node-id="BBHlkHv1MNBAbCDIchMwH1"><span class="k-dot" data-page-node-id="YT3lGgj2ugTQ6bd6QkjkoD"></span>需注意額度</div><div class="k-val" id="kpi-sec-val" data-page-node-id="Zj9djOwj7dqysmlJZhYm71">—</div><div class="k-sub" id="kpi-sec-sub" data-page-node-id="CYkjmknpl1foeBt02nibCu">模型餘量 &lt; 20%</div></div>
         </div>
 
-        <!-- B5 #2 per-provider readiness -->
-        <div class="prov-strip" id="prov-strip" hidden>
-          <span class="prov-lbl" data-i18n="provReadiness">供應商就緒度</span>
-          <span class="prov-chips" id="prov-chips"></span>
-        </div>
 
         <!-- 需要處理 -->
         <div class="shead" data-page-node-id="b8BKC3bnMsI2rjGt86Am6Z">
@@ -1557,9 +1567,7 @@ function renderGateway(h){
   $('#kpi-keys-val').textContent = h.count;
   const provs = [...new Set(h.keys.map(k=>k.provider))].filter(Boolean);
   $('#kpi-keys-sub').textContent = provs.length ? provs.join(' · ') : '—';
-  // 版本
-  const ver = $('#dh-ver'); if(ver) ver.textContent = 'v' + (window.APP_VERSION||'2.1.0');
-  // B5 #2 per-provider readiness
+  // B5 #2 per-provider readiness（chips 收喺「已註冊 Keys」KPI 卡內）
   renderProviders(h);
 }
 
@@ -1582,10 +1590,10 @@ function provReadiness(h){
   }).sort((a,b)=>(PROV_SEV[a.state]-PROV_SEV[b.state]) || a.provider.localeCompare(b.provider));
 }
 function renderProviders(h){
-  const strip=$('#prov-strip'), box=$('#prov-chips');
-  if(!strip||!box) return;
+  const box=$('#prov-chips');
+  if(!box) return;
   const ps=provReadiness(h||{});
-  if(!ps.length){ strip.hidden=true; box.innerHTML=''; return; }
+  if(!ps.length){ box.innerHTML=''; return; }
   const lbl={operational:t('provOp'), degraded:t('provDeg'), down:t('provDown')};
   box.innerHTML = ps.map(p=>{
     const st=p.state||'operational';
@@ -1594,7 +1602,6 @@ function renderProviders(h){
     return `<span class="prov-chip ${st}" title="${esc(p.provider)} ${p.healthy}/${p.total} ${lbl[st]||st}${esc(why)}">`
          + `<span class="pc-dot"></span>${esc(p.provider)} <b>${p.healthy}/${p.total}</b></span>`;
   }).join('');
-  strip.hidden=false;
 }
 
 /* ---------- 渲染：需要處理（triage） ---------- */
