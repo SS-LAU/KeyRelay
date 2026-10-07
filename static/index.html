@@ -136,7 +136,7 @@ body{
   font-family:var(--font-sans);
   font-size:var(--t-base);line-height:1.5;-webkit-font-smoothing:antialiased;
 }
-.wrap{max-width:1180px;margin:0 auto;padding:var(--s5) var(--s6)}
+.wrap{width:100%;max-width:1760px;margin:0 auto;padding:var(--s5) var(--s6)}
 
 /* ---------- demo badge ---------- */
 .demo-banner{
@@ -277,7 +277,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,[t
 .dash-hero .dh-add:hover{filter:brightness(1.08)}
 
 /* ===== KPI 卡（4 張）===== */
-.kpi-row{display:grid;grid-template-columns:repeat(4,1fr);gap:var(--s5);margin:var(--s3) 0 var(--s2)}
+.kpi-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:var(--s5);margin:var(--s3) 0 var(--s2)}
 .kpi{background:color-mix(in srgb,var(--panel) 80%,transparent);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:var(--r-lg);padding:15px 16px;min-width:0}
 .kpi .k-top{display:flex;align-items:center;gap:7px;font:11px var(--font-mono);color:var(--txt-3);text-transform:uppercase;letter-spacing:.4px}
 .kpi .k-dot{width:8px;height:8px;border-radius:99px;background:var(--signal)}
@@ -322,6 +322,11 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,[t
 .grid{display:grid;grid-template-columns:repeat(12,1fr);gap:14px}
 .grid > *{min-width:0;overflow:hidden} /* 防止 grid child 撑破容器 */
 .panel{background:color-mix(in srgb,var(--panel) 80%,transparent);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid var(--line);padding:13px 15px;border-radius:var(--r-lg);min-width:0;overflow:hidden}
+/* 首頁下半部 5 個 section：auto-fit 並排，闊屏自動用盡橫向空間、細屏（<880px）自動疊一欄 */
+.dash-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(440px,1fr));gap:14px;align-items:start;margin:var(--s2) 0}
+.dash-cell{display:flex;flex-direction:column;min-width:0}
+.dash-cell>.shead{margin-bottom:10px}
+.dash-cell>.grid,.dash-cell>.tablewrap,.dash-cell>.panel{margin-top:0}
 .panel.span3{grid-column:span 3} .panel.span4{grid-column:span 4}
 .panel.span5{grid-column:span 5} .panel.span6{grid-column:span 6}
 .panel.span7{grid-column:span 7} .panel.span8{grid-column:span 8} .panel.span12{grid-column:span 12}
@@ -829,10 +834,14 @@ tr.flash td{animation:flash 1.6s ease}
           </div>
         </div><!-- /#metrics-grid：12 欄 grid 必須喺呢度閂。下面 5 個 section（帳戶額度總覽/憑證健康/Check-in/額度監控/最近事件）要係 view-dashboard 直屬子節——跌入 grid 會被 auto-place 成每個 1/12 闊 → 窄柱打直文字 -->
 
+        <div class="dash-grid">
+          <div class="dash-cell">
         <!-- 帳戶額度總覽（首頁摘要，來源 /api/balances · per-key per-model rate limit 餘額） -->
         <div class="shead" data-page-node-id="6PfxBRKUSzmWx7IKrIsg9b"><h2 data-i18n="dashHQuota" data-page-node-id="Cl1DSIqwI33ltW3W9EPLTL">帳戶額度總覽</h2><span class="count" id="quota-count" data-page-node-id="CBBLDoNUksPV7ZGKtj36DC">0 帳戶</span><span class="hint" data-i18n="quotaHint" data-page-node-id="hyYJfELBGcNkzUoy7cAFDO">來源 /api/balances · 每 key 每模型 rate limit 餘額，自動從 upstream headers 抽取</span><a class="shead-link" id="quota-viewall" data-i18n="quotaViewAll" data-page-node-id="YzsF2XHPY1hGCHLjkATF6T">查看全部帳戶 →</a></div>
         <div id="quota-summary" class="grid" style="grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px" data-page-node-id="5YJfY24FD3ATZCCLwQOHvD"></div>
 
+          </div>
+          <div class="dash-cell">
         <!-- Provider-key health grid -->
         <div class="shead" data-page-node-id="EOmV4g96HgMCHr1LdkC6UM"><h2 data-i18n="dashHHealth" data-page-node-id="IasaXbjynj4NkNZJ1xuKjK">憑證健康</h2><span class="count" id="hk-count" data-page-node-id="Si30UQ4FsXDUm3eTakMlsm">0 keys</span><span class="hint" data-i18n="healthHint" data-page-node-id="9SRaHoCqs5Wm3RWVCldjJQ">來源 /api/health + /api/metrics.by_key</span></div>
         <div class="tablewrap" data-page-node-id="dhggNjhdDYLbWUiEBN4Dsi">
@@ -842,6 +851,8 @@ tr.flash td{animation:flash 1.6s ease}
           </table>
         </div>
 
+          </div>
+          <div class="dash-cell">
         <!-- Check-in 狀態 -->
         <div class="shead" data-page-node-id="vCX0Q0rqBNvkG0n74EBWRq"><h2 data-i18n="dashHCheckin" data-page-node-id="BVHGn4Rm0LYp8D3Nz8ia7A">Check-in 狀態</h2><span class="count" id="checkin-count" data-page-node-id="6hp1nXTjxExoVyXFy3X5Rl">0 keys</span><span class="hint" data-i18n="checkinHint" data-page-node-id="IhiFQvUvWDNXHaoyzYW25z">來源 /api/health（check-in 間隔 / Miss 計數）</span></div>
         <div class="tablewrap" data-page-node-id="Z3UPCTzTL8S5g7y3dTFmNX">
@@ -851,6 +862,8 @@ tr.flash td{animation:flash 1.6s ease}
           </table>
         </div>
 
+          </div>
+          <div class="dash-cell">
         <!-- Budget monitoring -->
         <div class="shead" data-page-node-id="WlQF6jwVzkRRZKSMUXydcm"><h2 data-i18n="dashHBudget" data-page-node-id="gsCUVJ5QzKA2d6FZvDnjAa">額度監控</h2><span class="count" id="budget-count" data-page-node-id="zTsdN060sURhR2DPWBd2ct">0 keys</span><span class="hint" data-i18n="budgetHint" data-page-node-id="uIZBIUafQcOVEEyUDofsGu">來源 /api/budget（per-key 每日 cost 上限 + 已用，超額即停用）</span></div>
         <div class="tablewrap" data-page-node-id="WbFqGuo9DHAiAv5RwbQyWn">
@@ -860,9 +873,13 @@ tr.flash td{animation:flash 1.6s ease}
           </table>
         </div>
 
+          </div>
+          <div class="dash-cell">
         <!-- Recent events -->
         <div class="shead" data-page-node-id="Rbng05GfvOaBXzGVqWqXl8"><h2 data-i18n="dashSecEvents" data-page-node-id="Q1haqcqDTOr2UaVBrFL3u7">最近事件</h2><span class="count" id="event-count" data-page-node-id="gsKjF3j0CSs0fwNs5MwG3c">0</span><span class="hint" data-page-node-id="hmIL6fPOiERDdQjMOEpBJT">failover · rate-limit · error timeline</span></div>
         <div id="events" class="panel" style="max-height:240px;overflow-y:auto;scrollbar-width:thin" data-page-node-id="Xr5mP0XfGdVF2t2lMOsJqS"></div>
+          </div>
+        </div><!-- /.dash-grid -->
       </div><!-- /#view-dashboard：呢個先係 view-dashboard 嘅 close（#metrics-grid 已喺 m-tokens 後自己閂）。原本兩個連續 close 令 div 平衡對但位錯——5 個 section 跌咗入 12 欄 grid -->
 
       <!-- ============ VAULT PEEK (可新增 / 編輯) ============ -->

@@ -236,26 +236,47 @@ def test_setview_toggles_every_nav_view():
 
 
 def test_dashboard_sections_not_trapped_inside_metrics_grid():
-    """#metrics-grid（12 欄 grid）必須喺 m-tokens 之後、第一個 dashboard section 之前閂。
+    """#metrics-grid（12 欄 grid）必須喺 m-tokens 之後閂，下面 5 個 section 唔可以係佢嘅後代。
 
     2026-10-07 實戰（真機截圖 + headless Chrome 量度）：#metrics-grid 嘅 close 放錯位
-    （去到 view-dashboard 尾先閂），令 5 個 section（帳戶額度總覽/憑證健康/Check-in/
-    額度監控/最近事件）全部變成 12 欄 grid 嘅 auto-place item——每個霸 1 欄（1/12 闊）
+    （去到 view-dashboard 尾先閂），令 5 個 section 全部變成 12 欄 grid 嘅 auto-place item
     → 成條窄柱、標題文字打直。div **總數**平衡照樣過（呢個 bug 係「閂錯位」唔係「漏」，
     之前嘅 div-balance 類測試捉唔到）。
 
-    守法：`id="metrics-grid"` 同 `id="quota-summary"` 之間呢段 static HTML 入面，
-    <div> 開 tag 數必須等於 </div> 閉 tag 數（淨差 0 = grid 已閂先到 section）。
+    守法（DOM 解析版）：用 html.parser 建立 id→ancestors 映射，確認
+    quota-summary / health-body / checkin-body / budget-body / events
+    全部唔喺 #metrics-grid 嘅後代鏈入面（而家應該包喺 .dash-grid → .dash-cell 入面）。
+    """
+    from html.parser import HTMLParser
+    html = _html()
+    stack = []; idstack = []; anc = {}
+    class P(HTMLParser):
+        def handle_starttag(self, tag, attrs):
+            v = dict(attrs).get('id'); idstack.append(v); stack.append((tag, v))
+            if v: anc[v] = [x for x in idstack[:-1] if x]
+        def handle_startendtag(self, tag, attrs):
+            v = dict(attrs).get('id')
+            if v: anc[v] = [x for x in idstack if x]
+        def handle_endtag(self, tag):
+            if stack: stack.pop(); idstack.pop()
+    P().feed(html)
+    trapped = [sid for sid in ('quota-summary','health-body','checkin-body','budget-body','events')
+               if 'metrics-grid' in anc.get(sid, [])]
+    assert not trapped, f"呢啲 section 跌咗入 #metrics-grid（12欄 grid）變 1/12 闊窄柱：{trapped}"
+    # 5 個 section 已包入 .dash-grid（首頁下半部並排容器）
+    assert html.count('class="dash-cell"') == 5, \
+        f"dash-cell 數唔係 5（實際 {html.count('class=\"dash-cell\"')}）"
+
+
+def test_dashboard_layout_responsive():
+    """首頁唔可以再鎖死 1180px + 4 欄 KPI；必須隨 viewport 自動用盡空間 / 回流。
+
+    - .wrap 唔可以有 max-width:1180px（改為可填滿闊屏，上限 1760px）
+    - .kpi-row 必須係 auto-fit（闊屏自動散開、細屏回流 2×2）
+    - 首頁 5 個 section 必須有 .dash-grid 並排容器（auto-fit minmax(440px,1fr)）
     """
     html = _html()
-    start = html.index('id="metrics-grid"')
-    quota = html.index('id="quota-summary"')
-    assert start < quota, "quota-summary 應該喺 metrics-grid 之後（dashboard 佈局前提）"
-    span = html[start:quota]
-    opens = len(re.findall(r"<div\b", span))
-    closes = len(re.findall(r"</div>", span))
-    assert opens == closes, (
-        f"#metrics-grid 未喺第一個 dashboard section（帳戶額度總覽）前閂："
-        f"呢段 <div> 開 {opens} vs 閉 {closes}（差額 = grid 未閂嘅層數，"
-        f"section 會被 auto-place 入 12 欄 grid → 每個 1/12 闊窄柱）"
-    )
+    assert 'max-width:1180px' not in html, ".wrap 仲鎖死 1180px → 闊屏兩邊留空"
+    assert 'repeat(auto-fit' in html, "kpi-row / dash-grid 冇用 auto-fit → 唔會隨 viewport 自動回流"
+    assert 'class="dash-grid"' in html, "首頁 5 個 section 缺並排 grid 容器（dash-grid）"
+    assert '.dash-grid{' in html, "CSS 冇定義 .dash-grid 嘅 auto-fit 欄"
