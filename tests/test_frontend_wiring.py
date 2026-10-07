@@ -236,36 +236,43 @@ def test_setview_toggles_every_nav_view():
 
 
 def test_dashboard_sections_not_trapped_inside_metrics_grid():
-    """#metrics-grid（12 欄 grid）必須喺 m-tokens 之後閂，下面 5 個 section 唔可以係佢嘅後代。
+    """首頁 IA 重構（2026-10-07）後：重複 section 搬去所屬 view，首頁只留 4 區。
 
-    2026-10-07 實戰（真機截圖 + headless Chrome 量度）：#metrics-grid 嘅 close 放錯位
-    （去到 view-dashboard 尾先閂），令 5 個 section 全部變成 12 欄 grid 嘅 auto-place item
-    → 成條窄柱、標題文字打直。div **總數**平衡照樣過（呢個 bug 係「閂錯位」唔係「漏」，
-    之前嘅 div-balance 類測試捉唔到）。
-
-    守法（DOM 解析版）：用 html.parser 建立 id→ancestors 映射，確認
-    quota-summary / health-body / checkin-body / budget-body / events
-    全部唔喺 #metrics-grid 嘅後代鏈入面（而家應該包喺 .dash-grid → .dash-cell 入面）。
+    守法：
+    - events（首頁最近事件）必須喺 #view-dashboard 入面，且唔喺 #metrics-grid 內。
+    - health-body / checkin-body / budget-body（憑證健康/Check-in/額度監控）搬去 #view-vault，
+      唔可以留喺 #view-dashboard（避免首頁資訊重複 4 次）。
+    - quota-summary 已移除（餘額 view 有 #balances-grid 完整表，唔使重複）。
+    - 首頁唔可以有 dash-cell（舊嘅 5 個 dash-cell 已拆走）。
     """
     from html.parser import HTMLParser
     html = _html()
-    stack = []; idstack = []; anc = {}
+    stack = []; idstack = []; anc = {}; inview = {}
     class P(HTMLParser):
         def handle_starttag(self, tag, attrs):
-            v = dict(attrs).get('id'); idstack.append(v); stack.append((tag, v))
-            if v: anc[v] = [x for x in idstack[:-1] if x]
+            d = dict(attrs); v = d.get('id'); idstack.append(v); stack.append((tag, v))
+            curview = next((x for x in idstack if x and x.startswith('view-')), None)
+            if v:
+                anc[v] = [x for x in idstack[:-1] if x]
+                inview[v] = curview
         def handle_startendtag(self, tag, attrs):
             v = dict(attrs).get('id')
             if v: anc[v] = [x for x in idstack if x]
         def handle_endtag(self, tag):
             if stack: stack.pop(); idstack.pop()
     P().feed(html)
-    trapped = [sid for sid in ('quota-summary','health-body','checkin-body','budget-body','events')
-               if 'metrics-grid' in anc.get(sid, [])]
-    assert not trapped, f"呢啲 section 跌咗入 #metrics-grid（12欄 grid）變 1/12 闊窄柱：{trapped}"
-    # 5 個 section 已包入 .dash-grid（首頁下半部並排容器）
-    assert html.count('class="dash-cell"') == 5, \
-        f"dash-cell 數唔係 5（實際 {html.count('class=\"dash-cell\"')}）"
+    # events 必須喺首頁、唔喺 metrics-grid
+    assert inview.get('events') == 'view-dashboard', "events 唔喺 #view-dashboard（首頁 4 區之一）"
+    assert 'metrics-grid' not in anc.get('events', []), "events 跌咗入 #metrics-grid"
+    # 三張詳表必須搬去 vault view
+    for sid in ('health-body','checkin-body','budget-body'):
+        assert inview.get(sid) == 'view-vault', f"#{sid} 未搬去 #view-vault（實際 {inview.get(sid)}）"
+        assert inview.get(sid) != 'view-dashboard', f"#{sid} 仲留喺首頁 → 資訊重複"
+    # quota-summary 應該消失
+    assert 'quota-summary' not in anc, "quota-summary 未移除（餘額 view 已有 #balances-grid，唔使重複）"
+    # 首頁（#view-dashboard）唔可以有 dash-cell——詳表一律搬去 vault view
+    dash = html[html.index('id="view-dashboard"'):html.index('id="view-vault"')]
+    assert 'class="dash-cell"' not in dash, "首頁仲有 dash-cell（詳表應搬去 #view-vault）"
 
 
 def test_dashboard_layout_responsive():

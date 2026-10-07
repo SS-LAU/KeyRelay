@@ -844,50 +844,10 @@ tr.flash td{animation:flash 1.6s ease}
         </div><!-- /#metrics-grid：12 欄 grid 必須喺呢度閂。下面 5 個 section（帳戶額度總覽/憑證健康/Check-in/額度監控/最近事件）要係 view-dashboard 直屬子節——跌入 grid 會被 auto-place 成每個 1/12 闊 → 窄柱打直文字 -->
 
         <div class="dash-grid">
-          <div class="dash-cell">
-        <!-- 帳戶額度總覽（首頁摘要，來源 /api/balances · per-key per-model rate limit 餘額） -->
-        <div class="shead" data-page-node-id="6PfxBRKUSzmWx7IKrIsg9b"><h2 data-i18n="dashHQuota" data-page-node-id="Cl1DSIqwI33ltW3W9EPLTL">帳戶額度總覽</h2><span class="count" id="quota-count" data-page-node-id="CBBLDoNUksPV7ZGKtj36DC">0 帳戶</span><span class="hint" data-i18n="quotaHint" data-page-node-id="hyYJfELBGcNkzUoy7cAFDO">來源 /api/balances · 每 key 每模型 rate limit 餘額，自動從 upstream headers 抽取</span><a class="shead-link" id="quota-viewall" data-i18n="quotaViewAll" data-page-node-id="YzsF2XHPY1hGCHLjkATF6T">查看全部帳戶 →</a></div>
-        <div id="quota-summary" class="grid" style="grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px" data-page-node-id="5YJfY24FD3ATZCCLwQOHvD"></div>
-
-          </div>
-          <div class="dash-cell">
-        <!-- Provider-key health grid -->
-        <div class="shead" data-page-node-id="EOmV4g96HgMCHr1LdkC6UM"><h2 data-i18n="dashHHealth" data-page-node-id="IasaXbjynj4NkNZJ1xuKjK">憑證健康</h2><span class="count" id="hk-count" data-page-node-id="Si30UQ4FsXDUm3eTakMlsm">0 keys</span><span class="hint" data-i18n="healthHint" data-page-node-id="9SRaHoCqs5Wm3RWVCldjJQ">來源 /api/health + /api/metrics.by_key</span></div>
-        <div class="tablewrap" data-page-node-id="dhggNjhdDYLbWUiEBN4Dsi">
-          <table data-page-node-id="J4A3nqGeBrUzxGaWXE5Ss1">
-            <thead data-page-node-id="lqYrG51LszF8WDQky1XsqU"><tr data-page-node-id="kYQ94t5FCohB5iQZoXfc7N"><th data-i18n="thName" data-page-node-id="UEzrENXKh7vlUM42SATfEE">名稱</th><th data-i18n="thProv" data-page-node-id="LaLWsV0EQFzgpvHIrxlDrV">Provider</th><th data-i18n="thCatTag" data-page-node-id="tn6kVKcTaXFA3PDe06vnwi">分類 / 標籤</th><th data-i18n="thHealth" data-page-node-id="E77iJqJKZamXwmG6vOLOSQ">健康</th><th data-i18n="thOk" data-page-node-id="PCrWATbyfAFBPLxZQHhTTP">成功</th><th data-i18n="thFail" data-page-node-id="VF0u38hweYRwnMHBB3UQhr">失敗</th><th data-i18n="thTokens" data-page-node-id="kyA8xXM5wkDKVp6pEnBp9K">Tokens</th><th data-i18n="thExpiry" data-page-node-id="1DYO3uUHIkbxkSXh5Lisyf">到期</th></tr></thead>
-            <tbody id="health-body" data-page-node-id="ad9GHCHFfFEEhzDw6kLsFS"></tbody>
-          </table>
-        </div>
-
-          </div>
-          <div class="dash-cell">
-        <!-- Check-in 狀態 -->
-        <div class="shead" data-page-node-id="vCX0Q0rqBNvkG0n74EBWRq"><h2 data-i18n="dashHCheckin" data-page-node-id="BVHGn4Rm0LYp8D3Nz8ia7A">Check-in 狀態</h2><span class="count" id="checkin-count" data-page-node-id="6hp1nXTjxExoVyXFy3X5Rl">0 keys</span><span class="hint" data-i18n="checkinHint" data-page-node-id="IhiFQvUvWDNXHaoyzYW25z">來源 /api/health（check-in 間隔 / Miss 計數）</span></div>
-        <div class="tablewrap" data-page-node-id="Z3UPCTzTL8S5g7y3dTFmNX">
-          <table data-page-node-id="VaRUGASRqdkbDobHV2wNI1">
-            <thead data-page-node-id="4HwGbwfXDtNU3rfq1TmESd"><tr data-page-node-id="SQAOm7GxIUXD6SKuelmYbN"><th data-i18n="thName" data-page-node-id="LPvASkrZolz3H0BaHLLWxL">名稱</th><th data-i18n="thProv" data-page-node-id="GS44UqSJlWfGBnf0HdgFK8">Provider</th><th data-i18n="thLastCi" data-page-node-id="ft2tpaKYr6PHmE4vXalgzP">最後 check-in</th><th data-i18n="thMissCnt" data-page-node-id="yBCd8qoGpa7iyKdJYx3oVW">Miss 計數</th><th data-i18n="thHealth" data-page-node-id="6KbQcIKaiFbmpi0OqVdxn3">健康</th></tr></thead>
-            <tbody id="checkin-body" data-page-node-id="d547IGnhDFFuEaR7RMnFm4"></tbody>
-          </table>
-        </div>
-
-          </div>
-          <div class="dash-cell">
-        <!-- Budget monitoring -->
-        <div class="shead" data-page-node-id="WlQF6jwVzkRRZKSMUXydcm"><h2 data-i18n="dashHBudget" data-page-node-id="gsCUVJ5QzKA2d6FZvDnjAa">額度監控</h2><span class="count" id="budget-count" data-page-node-id="zTsdN060sURhR2DPWBd2ct">0 keys</span><span class="hint" data-i18n="budgetHint" data-page-node-id="uIZBIUafQcOVEEyUDofsGu">來源 /api/budget（per-key 每日 cost 上限 + 已用，超額即停用）</span></div>
-        <div class="tablewrap" data-page-node-id="WbFqGuo9DHAiAv5RwbQyWn">
-          <table data-page-node-id="2dtaG1SSBvzFwm0lYMj0Jv">
-            <thead data-page-node-id="ZZkvEtbRrxvoBQJvYUjnEM"><tr data-page-node-id="kJsVkpbe6LSXvR20GHSgJM"><th data-i18n="thCred" data-page-node-id="oYAln89gdbnuIpsH9POxpK">憑證</th><th data-i18n="thDailyCap" data-page-node-id="00a8dVRa5PbSotfPvWGni4">每日上限</th><th data-i18n="thUsed" data-page-node-id="bHNG88SgjGw0ZYxjvwiBrF">已用</th><th data-i18n="thUsage" data-page-node-id="WH3GVa8qMZqRfyfedXtWsN">用量</th><th data-i18n="thStatus" data-page-node-id="Bcy3Vaz95benTNmECFjDRq">狀態</th></tr></thead>
-            <tbody id="budget-body" data-page-node-id="B1y8Tx6wUcJK9tAe1dLiqZ"></tbody>
-          </table>
-        </div>
-
-          </div>
-          <div class="dash-cell">
-        <!-- Recent events -->
-        <div class="shead" data-page-node-id="Rbng05GfvOaBXzGVqWqXl8"><h2 data-i18n="dashSecEvents" data-page-node-id="Q1haqcqDTOr2UaVBrFL3u7">最近事件</h2><span class="count" id="event-count" data-page-node-id="gsKjF3j0CSs0fwNs5MwG3c">0</span><span class="hint" data-page-node-id="hmIL6fPOiERDdQjMOEpBJT">failover · rate-limit · error timeline</span></div>
+        <!-- 最近事件（首頁 4 區之一：狀態卡 → 需要處理 → 營運指標 → 最近事件） -->
+        <div class="shead" data-page-node-id="Rbng05GfvOaBXzGVqWqXl8"><h2 data-i18n="dashSecEvents" data-page-node-id="Q1haqcqDTOr2UaVBrFL3u7">最近事件</h2><span class="count" id="event-count" data-page-node-id="gsKjF3j0CSs0fwNs5MwG3c">0</span><span class="hint" data-page-node-id="hmIL6fPOiERDdQjMOEpBJT">failover · rate-limit · error timeline · 最近 5 條</span></div>
         <div id="events" class="panel" style="max-height:240px;overflow-y:auto;scrollbar-width:thin" data-page-node-id="Xr5mP0XfGdVF2t2lMOsJqS"></div>
-          </div>
+
         </div><!-- /.dash-grid -->
       </div><!-- /#view-dashboard：呢個先係 view-dashboard 嘅 close（#metrics-grid 已喺 m-tokens 後自己閂）。原本兩個連續 close 令 div 平衡對但位錯——5 個 section 跌咗入 12 欄 grid -->
 
@@ -918,6 +878,41 @@ tr.flash td{animation:flash 1.6s ease}
             <tbody id="vault-body" data-page-node-id="BgzqaZGokTlwDBgZ6Vs8YB"></tbody>
           </table>
         </div>
+
+        <!-- ===== 憑證健康 / Check-in / 額度監控（由首頁搬入：首頁只留「需要處理」一行摘要，詳表喺憑證庫） ===== -->
+<div class="dash-cell">
+        <!-- Provider-key health grid -->
+        <div class="shead" data-page-node-id="EOmV4g96HgMCHr1LdkC6UM"><h2 data-i18n="dashHHealth" data-page-node-id="IasaXbjynj4NkNZJ1xuKjK">憑證健康</h2><span class="count" id="hk-count" data-page-node-id="Si30UQ4FsXDUm3eTakMlsm">0 keys</span><span class="hint" data-i18n="healthHint" data-page-node-id="9SRaHoCqs5Wm3RWVCldjJQ">來源 /api/health + /api/metrics.by_key</span></div>
+        <div class="tablewrap" data-page-node-id="dhggNjhdDYLbWUiEBN4Dsi">
+          <table data-page-node-id="J4A3nqGeBrUzxGaWXE5Ss1">
+            <thead data-page-node-id="lqYrG51LszF8WDQky1XsqU"><tr data-page-node-id="kYQ94t5FCohB5iQZoXfc7N"><th data-i18n="thName" data-page-node-id="UEzrENXKh7vlUM42SATfEE">名稱</th><th data-i18n="thProv" data-page-node-id="LaLWsV0EQFzgpvHIrxlDrV">Provider</th><th data-i18n="thCatTag" data-page-node-id="tn6kVKcTaXFA3PDe06vnwi">分類 / 標籤</th><th data-i18n="thHealth" data-page-node-id="E77iJqJKZamXwmG6vOLOSQ">健康</th><th data-i18n="thOk" data-page-node-id="PCrWATbyfAFBPLxZQHhTTP">成功</th><th data-i18n="thFail" data-page-node-id="VF0u38hweYRwnMHBB3UQhr">失敗</th><th data-i18n="thTokens" data-page-node-id="kyA8xXM5wkDKVp6pEnBp9K">Tokens</th><th data-i18n="thExpiry" data-page-node-id="1DYO3uUHIkbxkSXh5Lisyf">到期</th></tr></thead>
+            <tbody id="health-body" data-page-node-id="ad9GHCHFfFEEhzDw6kLsFS"></tbody>
+          </table>
+        </div>
+
+          </div>
+<div class="dash-cell">
+        <!-- Check-in 狀態 -->
+        <div class="shead" data-page-node-id="vCX0Q0rqBNvkG0n74EBWRq"><h2 data-i18n="dashHCheckin" data-page-node-id="BVHGn4Rm0LYp8D3Nz8ia7A">Check-in 狀態</h2><span class="count" id="checkin-count" data-page-node-id="6hp1nXTjxExoVyXFy3X5Rl">0 keys</span><span class="hint" data-i18n="checkinHint" data-page-node-id="IhiFQvUvWDNXHaoyzYW25z">來源 /api/health（check-in 間隔 / Miss 計數）</span></div>
+        <div class="tablewrap" data-page-node-id="Z3UPCTzTL8S5g7y3dTFmNX">
+          <table data-page-node-id="VaRUGASRqdkbDobHV2wNI1">
+            <thead data-page-node-id="4HwGbwfXDtNU3rfq1TmESd"><tr data-page-node-id="SQAOm7GxIUXD6SKuelmYbN"><th data-i18n="thName" data-page-node-id="LPvASkrZolz3H0BaHLLWxL">名稱</th><th data-i18n="thProv" data-page-node-id="GS44UqSJlWfGBnf0HdgFK8">Provider</th><th data-i18n="thLastCi" data-page-node-id="ft2tpaKYr6PHmE4vXalgzP">最後 check-in</th><th data-i18n="thMissCnt" data-page-node-id="yBCd8qoGpa7iyKdJYx3oVW">Miss 計數</th><th data-i18n="thHealth" data-page-node-id="6KbQcIKaiFbmpi0OqVdxn3">健康</th></tr></thead>
+            <tbody id="checkin-body" data-page-node-id="d547IGnhDFFuEaR7RMnFm4"></tbody>
+          </table>
+        </div>
+
+          </div>
+<div class="dash-cell">
+        <!-- Budget monitoring -->
+        <div class="shead" data-page-node-id="WlQF6jwVzkRRZKSMUXydcm"><h2 data-i18n="dashHBudget" data-page-node-id="gsCUVJ5QzKA2d6FZvDnjAa">額度監控</h2><span class="count" id="budget-count" data-page-node-id="zTsdN060sURhR2DPWBd2ct">0 keys</span><span class="hint" data-i18n="budgetHint" data-page-node-id="uIZBIUafQcOVEEyUDofsGu">來源 /api/budget（per-key 每日 cost 上限 + 已用，超額即停用）</span></div>
+        <div class="tablewrap" data-page-node-id="WbFqGuo9DHAiAv5RwbQyWn">
+          <table data-page-node-id="2dtaG1SSBvzFwm0lYMj0Jv">
+            <thead data-page-node-id="ZZkvEtbRrxvoBQJvYUjnEM"><tr data-page-node-id="kJsVkpbe6LSXvR20GHSgJM"><th data-i18n="thCred" data-page-node-id="oYAln89gdbnuIpsH9POxpK">憑證</th><th data-i18n="thDailyCap" data-page-node-id="00a8dVRa5PbSotfPvWGni4">每日上限</th><th data-i18n="thUsed" data-page-node-id="bHNG88SgjGw0ZYxjvwiBrF">已用</th><th data-i18n="thUsage" data-page-node-id="WH3GVa8qMZqRfyfedXtWsN">用量</th><th data-i18n="thStatus" data-page-node-id="Bcy3Vaz95benTNmECFjDRq">狀態</th></tr></thead>
+            <tbody id="budget-body" data-page-node-id="B1y8Tx6wUcJK9tAe1dLiqZ"></tbody>
+          </table>
+        </div>
+
+          </div>
       </div>
 
       <!-- ============ AGENTS VIEW (Phase 1) ============ -->
@@ -1014,6 +1009,7 @@ tr.flash td{animation:flash 1.6s ease}
         <div id="bal-empty" class="panel" style="display:none;text-align:center;padding:40px;color:var(--txt-3)" data-page-node-id="gRZ0YNIVG8QnZbtKHtUCkX">
           <p data-i18n="balEmpty" data-page-node-id="oIkrHUBvTsS3HwtHjdObHN">暫無餘額數據。透過代理轉發請求後，系統會自動從 upstream response headers 抽取 rate limit 資訊。</p>
         </div>
+
       </div>
 
       <!-- ============ PRICE COMPARE VIEW (Phase 3.1) ============ -->
@@ -1740,59 +1736,18 @@ function _groupBalancesByKey(rows){
 }
 
 async function renderAccountQuotas(){
-  const box=$('#quota-summary'); if(!box) return;
-  const cnt=$('#quota-count');
+  /* 首頁已搬走「帳戶額度總覽」section（去「餘額」view 睇完整表）。
+     呢度只保留 KPI 4「需注意額度」計算（首頁狀態卡要用），唔再 render 任何 node。 */
   const secVal=$('#kpi-sec-val'), secSub=$('#kpi-sec-sub'), secCard=document.getElementById('kpi-sec');
+  if(!secVal && !secSub) return;
   try{
     const res=await api('GET','/api/balances',null,{per_page:200});
     const rows=res.data||[];
-    const total=res.total||0;
-    if(cnt) cnt.textContent=(total>0?Object.keys(_groupBalancesByKey(rows)).length:'0')+' 帳戶';
-    // KPI 4：需注意額度（模型餘量 < 20%）
     const lowModels=rows.filter(r=>(r.balance_pct||100)<20).length;
     if(secVal) secVal.textContent=lowModels;
     if(secCard) secCard.classList.toggle('alert', lowModels>0);
     if(secSub) secSub.textContent=lowModels>0?(lowModels+' 個模型 < 20%'):'全部模型充足';
-    if(total===0){
-      box.innerHTML=`<div class="empty" style="grid-column:1/-1;padding:30px 20px"><div class="et">${t('quotaEmpty')||'尚未同步帳戶模型額度'}</div><div class="es">透過 KeyRelay 代理轉發請求後，系統會自動從 upstream response headers 抽取每 key 每模型嘅 rate limit 餘額（餘量% 與重置時間）。目前暫無數據。</div></div>`;
-      return;
-    }
-    const byKey=_groupBalancesByKey(rows);
-    box.innerHTML='';
-    Object.entries(byKey).forEach(([kid,card])=>{
-      const pcts=card.models.map(m=>m.balance_pct);
-      const min=Math.min(...pcts);
-      const avg=Math.round(pcts.reduce((a,b)=>a+b,0)/pcts.length);
-      const lowCount=card.models.filter(m=>m.balance_pct<30).length;
-      const top=[...card.models].sort((a,b)=>{
-        if(a.balance_pct!==b.balance_pct) return a.balance_pct-b.balance_pct;
-        return (parseInt(a.reset_at)||1e15)-(parseInt(b.reset_at)||1e15);
-      }).slice(0,3);
-      const modelsHtml=top.map(m=>`
-        <div class="acc-model">
-          <div class="m-left"><span>${_modelIcon(m.model)}</span><span class="m-name">${m.model}</span>${_balTierBadge(m.tier)}</div>
-          <div class="m-right">${_balCountdown(m.reset_at)}<span style="font-size:13px;font-weight:700;${_balPctColor(m.balance_pct)}">${m.balance_pct}%</span></div>
-        </div>`).join('');
-      const div=document.createElement('div');
-      div.className='acc-card';
-      div.innerHTML=`
-        <div class="acc-head" style="cursor:default">
-          <div class="acc-ava">${(card.name||'k')[0]}</div>
-          <div class="acc-meta">
-            <div class="acc-name">${card.name}</div>
-            <div class="acc-sub">${card.hint||''}${card.category?(' · '+card.category):''} · ${card.models.length} 模型${lowCount?`<span class="acc-low">${lowCount} 低</span>`:''}</div>
-          </div>
-          <div class="acc-summary"><span class="acc-pct" style="${_balPctColor(min)}">${min}%</span><div class="acc-bar"><i style="width:${avg}%;background:${avg>=80?'var(--ok)':avg>=30?'var(--warn)':'var(--err)'}"></i></div></div>
-        </div>
-        <div class="acc-body"><div class="acc-models">${modelsHtml}</div>
-          <div class="acc-foot"><span class="hint">共 ${card.models.length} 個模型</span><button type="button" class="acc-detail">${t('quotaViewDetail')||'查看帳戶詳情 →'}</button></div>
-        </div>`;
-      div.querySelector('.acc-detail').addEventListener('click',()=>setView('balances'));
-      box.appendChild(div);
-    });
-  }catch(e){
-    box.innerHTML=`<div class="empty" style="grid-column:1/-1;padding:20px"><div class="et">載入失敗</div><div class="es">${String(e)}</div></div>`;
-  }
+  }catch(e){ /* 首頁 KPI 留空，唔阻礙其他渲染 */ }
 }
 
 /* ---------- 渲染：憑證健康表 ---------- */
@@ -1837,7 +1792,7 @@ function renderHealth(h,m){
 
 /* ---------- 渲染：最近事件（接 /api/events） ---------- */
 async function renderEvents(){
-  const MAX_EVENTS = 20;
+  const MAX_EVENTS = 5;
   const el=$('#events');
   try{
     if(USE_DEMO){
@@ -1845,7 +1800,7 @@ async function renderEvents(){
       $('#event-count').textContent='—';
       return;
     }
-    const r=await api('GET','/api/events?limit=20');
+    const r=await api('GET','/api/events?limit=5');
     const evts=r.events||[];
     $('#event-count').textContent=evts.length;
     if(evts.length===0){
@@ -2125,7 +2080,6 @@ async function saveCred(){
 
 $('#add-btn').addEventListener('click', ()=>openCredModal(null));
 $('#dh-add').addEventListener('click', ()=>openCredModal(null));
-$('#quota-viewall').addEventListener('click', ()=>setView('balances'));
 /* 憑證庫：模型額度 drawer（事件委派，row 重渲染唔甩 listener） */
 $('#vault-body').addEventListener('click', e=>{
   const b=e.target.closest('.quota-btn');
