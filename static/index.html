@@ -187,14 +187,14 @@ body{
 .nav a:hover{background:var(--panel-2);color:var(--txt)}
 .nav a.active{background:var(--signal-dim);color:var(--signal);border-color:var(--signal-dim)}
 .nav a svg{width:16px;height:16px;flex:none}
-.user-identity{display:flex;align-items:center;gap:9px;padding:11px 12px;margin-top:auto;
+.user-identity{display:flex;align-items:center;gap:9px;padding:11px 12px;margin-top:auto;flex-direction:column;border-top:1px solid var(--line);font-size:11.5px}
   border-top:1px solid var(--line);font-size:11.5px}
 .user-avatar{width:30px;height:30px;background:linear-gradient(145deg,var(--signal),var(--cipher));
   display:grid;place-items:center;color:#fff;font-weight:700;font-size:12px;border-radius:8px;flex:none;
   box-shadow:0 2px 8px rgba(53,230,200,.18)}
-.user-info{display:flex;flex-direction:column;gap:1px}
-.user-info .un{font-weight:600;color:var(--txt)}
-.user-info .rl-badge{font:10px var(--font-mono);color:var(--key)}
+.user-info{display:flex;flex-direction:row;align-items:center;gap:6px;min-width:0}
+.user-info .un{font-weight:600;color:var(--txt);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:70px}
+.user-info .rl-badge{font:9px var(--font-mono);color:var(--key);letter-spacing:.4px;flex:none}
 
 /* ---------- sidebar-embedded controls（品牌行 ☰ + 帳戶區 EN/🎨/Lock） ---------- */
 .brand .sb-fold{margin-left:auto;width:28px;height:28px;justify-content:center;padding:0}
@@ -205,12 +205,18 @@ body{
 .kpi.kpi-with-prov{display:flex;flex-direction:column}
 .kpi .kpi-prov{margin-top:auto;padding-top:10px;max-height:74px;overflow:auto;scrollbar-width:thin}
 .kpi .kpi-prov:empty{display:none;padding-top:0}
-.side.collapsed .sb-fold,.side.collapsed .acct-actions,.side.collapsed .ver-row{display:none}
-.side.collapsed .user-identity{flex-direction:column;gap:0}
+/* collapsed sidebar：☰ 要**留低**做展開入口（唔好自己隱藏掉，唔然用家無路徑開返），其他文字類控件隱藏 */
+.side.collapsed .acct-actions,.side.collapsed .ver-row{display:none}
+.side.collapsed .user-identity{flex-direction:column;gap:0;align-items:center}
+.side.collapsed .brand .sb-fold{margin:6px auto 0}
 @media(min-width:1024px){
-  .user-identity{align-items:flex-start}
-  .acct-actions{flex-direction:row;width:auto;margin-top:0;padding-top:0;border-top:none;gap:6px}
-  .acct-actions .sb-act{width:100%;justify-content:center}
+  .user-identity{align-items:stretch;flex-direction:row}
+  .user-identity .user-avatar{flex:none}
+  .user-identity .user-info{margin-top:auto}
+  .acct-actions{flex-direction:row;width:auto;margin-top:0;padding-top:0;border-top:none;gap:6px;align-self:flex-end}
+  .acct-actions .sb-act{width:auto;justify-content:flex-start}
+  .acct-actions .sb-act svg{width:13px;height:13px}
+  .ver-row{margin:8px auto 0;width:100%}
 }
 /* ---------- main ---------- */.main{padding:var(--s5) var(--s6);display:flex;flex-direction:column;gap:var(--s5);overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--line-2) transparent}
 .topbar{display:flex;align-items:center;gap:var(--s3);padding-bottom:var(--s3);border-bottom:1px solid var(--line);margin-bottom:var(--s5)}
@@ -692,9 +698,6 @@ tr.flash td{animation:flash 1.6s ease}
 
 /* ---------- Relay Strip（gw 掃描動畫）---------- */
 /* 顯示喺儀表板最頂，取代 dash-hero 或者擺喺佢上面，作為 KeyRelay signature 視覺 */
-.relay-strip{display:flex;align-items:center;gap:14px;margin:0 0 16px;padding:12px 16px;
-  background:var(--panel);border:1px solid var(--line);border-radius:var(--r);position:relative;overflow:hidden}
-.relay-strip .rl-label{font:600 11px var(--font-mono);color:var(--txt-2);letter-spacing:1.2px;white-space:nowrap;flex:none}
 .rl-track{flex:1;position:relative;height:22px;min-width:120px}
 .rl-line{position:absolute;left:2%;right:2%;top:9px;height:1px;background:var(--line)}
 .rl-nodes{position:absolute;inset:0;display:flex;justify-content:space-between;padding:0 2%}
@@ -762,7 +765,7 @@ tr.flash td{animation:flash 1.6s ease}
       </nav>
       <div class="user-identity" data-page-node-id="MLJUyuZ6JxCUufLd6AxVoX">
         <div class="user-avatar" id="sidebar-avatar" title="當前登入用戶 · Current user identity" data-page-node-id="CmLjC8aNGckY9sOHAu9tWH">A</div>
-        <div class="user-info" data-page-node-id="9eZzpVProR8EC0ZGjJBG1b"><span class="un" id="sidebar-username" data-page-node-id="TGXqL9s5kPKlENsYnecBhV">admin</span><span class="rl-badge" id="sidebar-role" data-page-node-id="fDYhMXuEzuPcvq1Ycx7i6r">ADMIN</span></div>
+        <div class="user-info" data-page-node-id="9eZzpVProR8EC0ZGjJBG1b"><span class="un" id="sidebar-username" data-page-node-id="TGXqL9s5kPKlENsYnecBhV">admin</span> <span class="rl-badge" id="sidebar-role" data-page-node-id="fDYhMXuEzuPcvq1Ycx7i6r">ADMIN</span></div>
         <div class="acct-actions">
           <button class="tbtn sb-act" id="lang-toggle" title="Switch Language / 切換語言" data-page-node-id="UamKtaDFMhwU6ATy4ilTaD">EN</button>
           <button class="tbtn sb-act" id="theme-toggle" title="切換主題 · Switch Theme" data-page-node-id="themeToggleBtn01">🎨</button>
@@ -775,7 +778,7 @@ tr.flash td{animation:flash 1.6s ease}
     <!-- ===== main ===== -->
     <section class="main" data-page-node-id="bYuwjxTrcA3xeyrEu5sbJK">
       <div class="topbar" data-page-node-id="kBILrwXCGExsgoeI8SW3ad">
-        <div data-page-node-id="CFpMliXNV60Fpco4n4rWxK"><div class="ttl" id="view-title" data-page-node-id="L71sxUR6Cq70Habitn8L6z">儀表板</div><div class="crumb" id="view-crumb" data-page-node-id="cPWPBBNocFC1VdC42g9qhx">營運概覽 · 本地優先</div></div>
+        <div class="ttl" id="view-title" data-page-node-id="L71sxUR6Cq70Habitn8L6z">儀表板</div>
         <div class="spacer" data-page-node-id="qwIiDAECDrFxmMbE07R2iX"></div>
         <button class="tbtn" id="refresh-btn" title="重新整理 · Refresh" data-page-node-id="W2SAqkwhcPpcpx9wnbCbaM">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" data-page-node-id="IZ90VCPUlwZmNmtB2cI215"><path d="M21 12a9 9 0 1 1-2.6-6.4M21 3v6h-6" data-page-node-id="7s9aPpbxVX6im9YZfSk3Ez"/></svg>
@@ -785,19 +788,6 @@ tr.flash td{animation:flash 1.6s ease}
       <!-- ============ DASHBOARD VIEW ============ -->
       <div id="view-dashboard" data-page-node-id="nDDxdpcL92PHNR24nKXDp4">
 
-        <!-- Relay Strip（gw 掃描動畫 · KeyRelay signature） -->
-        <div class="relay-strip" id="relay-strip" data-page-node-id="relayStrip01">
-          <span class="rl-label">RELAY LINK</span>
-          <div class="rl-track">
-            <div class="rl-line"></div>
-            <div class="rl-nodes">
-              <span class="rl-node"></span><span class="rl-node"></span><span class="rl-node"></span><span class="rl-node"></span><span class="rl-node"></span>
-            </div>
-            <div class="rl-pulse" id="rl-pulse"></div>
-            <div class="rl-tags"><span>VAULT</span><span>OPENAI</span><span>ANTHROPIC</span><span>RELAY</span><span>DB</span></div>
-          </div>
-          <span class="rl-status" id="rl-status">● LIVENET</span>
-        </div>
 
         <!-- Hero：標題 / 版本 / 主操作 -->
         <div class="dash-hero" data-page-node-id="pMe0HCbkBRM1H7DneeyzjN">
@@ -2921,7 +2911,7 @@ function setView(v){
   $('#view-search').style.display = v==='search'?'block':'none';
   $('#view-balances').style.display = v==='balances'?'block':'none';
   $('#view-title').textContent = v==='vault'?t('vaultTitle'):v==='agents'?t('agentsTitle'):v==='search'?t('navSearch'):v==='users'?t('navUsers'):v==='service-tokens'?t('navSvcTok'):v==='settings'?t('navSettings'):v==='trends'?t('navTrends'):v==='price'?t('navPrice'):v==='balances'?t('hBalances'):t('dashTitle');
-  $('#view-crumb').textContent = v==='vault'?t('crumbVault'):v==='agents'?t('crumbAgents'):v==='search'?t('crumbSearch'):v==='users'?t('crumbUsers'):v==='service-tokens'?t('crumbSvc'):v==='settings'?t('crumbSettings'):v==='trends'?t('crumbTrends'):v==='price'?t('crumbPrice'):v==='balances'?t('crumbBalances'):t('crumbDash');
+
   if(v==='agents') loadAgents();
   if(v==='search') loadSearch();
   if(v==='users') loadUsers();
