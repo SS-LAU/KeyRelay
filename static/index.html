@@ -827,6 +827,7 @@ tr.flash td{animation:flash 1.6s ease}
               <div class="tok-row" data-page-node-id="wSnHpzOumcAYxSh7GzeqKW"><span data-i18n="tokTotal" data-page-node-id="xJWUDpTz2nILUdhaawzMOV">Total</span><b id="t-total" data-page-node-id="Iv4DgH2YocHgv5xavPDNJU">—</b></div>
             </div>
           </div>
+        </div><!-- /#metrics-grid：12 欄 grid 必須喺呢度閂。下面 5 個 section（帳戶額度總覽/憑證健康/Check-in/額度監控/最近事件）要係 view-dashboard 直屬子節——跌入 grid 會被 auto-place 成每個 1/12 闊 → 窄柱打直文字 -->
 
         <!-- 帳戶額度總覽（首頁摘要，來源 /api/balances · per-key per-model rate limit 餘額） -->
         <div class="shead" data-page-node-id="6PfxBRKUSzmWx7IKrIsg9b"><h2 data-i18n="dashHQuota" data-page-node-id="Cl1DSIqwI33ltW3W9EPLTL">帳戶額度總覽</h2><span class="count" id="quota-count" data-page-node-id="CBBLDoNUksPV7ZGKtj36DC">0 帳戶</span><span class="hint" data-i18n="quotaHint" data-page-node-id="hyYJfELBGcNkzUoy7cAFDO">來源 /api/balances · 每 key 每模型 rate limit 餘額，自動從 upstream headers 抽取</span><a class="shead-link" id="quota-viewall" data-i18n="quotaViewAll" data-page-node-id="YzsF2XHPY1hGCHLjkATF6T">查看全部帳戶 →</a></div>
@@ -862,8 +863,7 @@ tr.flash td{animation:flash 1.6s ease}
         <!-- Recent events -->
         <div class="shead" data-page-node-id="Rbng05GfvOaBXzGVqWqXl8"><h2 data-i18n="dashSecEvents" data-page-node-id="Q1haqcqDTOr2UaVBrFL3u7">最近事件</h2><span class="count" id="event-count" data-page-node-id="gsKjF3j0CSs0fwNs5MwG3c">0</span><span class="hint" data-page-node-id="hmIL6fPOiERDdQjMOEpBJT">failover · rate-limit · error timeline</span></div>
         <div id="events" class="panel" style="max-height:240px;overflow-y:auto;scrollbar-width:thin" data-page-node-id="Xr5mP0XfGdVF2t2lMOsJqS"></div>
-      </div>
-      </div><!-- 關閉 view-dashboard：原本漏咗呢個 closing tag，令後面 7 個 view 全部嵌套咗入 dashboard 入面 → setView 一設 dashboard:none 就所有 view 一齊消失（「掣冇反應」根因）-->
+      </div><!-- /#view-dashboard：呢個先係 view-dashboard 嘅 close（#metrics-grid 已喺 m-tokens 後自己閂）。原本兩個連續 close 令 div 平衡對但位錯——5 個 section 跌咗入 12 欄 grid -->
 
       <!-- ============ VAULT PEEK (可新增 / 編輯) ============ -->
       <div id="view-vault" data-page-node-id="vB0yqpGHgEkC1dyaDO7Q7I">

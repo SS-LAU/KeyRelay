@@ -233,3 +233,29 @@ def test_setview_toggles_every_nav_view():
         assert re.search(rf"\$\('#view-{re.escape(v)}'\)\.style\.display", js), (
             f"setView() 冇切換 #view-{v} 嘅 display（撳咗會全部隱藏）"
         )
+
+
+def test_dashboard_sections_not_trapped_inside_metrics_grid():
+    """#metrics-grid（12 欄 grid）必須喺 m-tokens 之後、第一個 dashboard section 之前閂。
+
+    2026-10-07 實戰（真機截圖 + headless Chrome 量度）：#metrics-grid 嘅 close 放錯位
+    （去到 view-dashboard 尾先閂），令 5 個 section（帳戶額度總覽/憑證健康/Check-in/
+    額度監控/最近事件）全部變成 12 欄 grid 嘅 auto-place item——每個霸 1 欄（1/12 闊）
+    → 成條窄柱、標題文字打直。div **總數**平衡照樣過（呢個 bug 係「閂錯位」唔係「漏」，
+    之前嘅 div-balance 類測試捉唔到）。
+
+    守法：`id="metrics-grid"` 同 `id="quota-summary"` 之間呢段 static HTML 入面，
+    <div> 開 tag 數必須等於 </div> 閉 tag 數（淨差 0 = grid 已閂先到 section）。
+    """
+    html = _html()
+    start = html.index('id="metrics-grid"')
+    quota = html.index('id="quota-summary"')
+    assert start < quota, "quota-summary 應該喺 metrics-grid 之後（dashboard 佈局前提）"
+    span = html[start:quota]
+    opens = len(re.findall(r"<div\b", span))
+    closes = len(re.findall(r"</div>", span))
+    assert opens == closes, (
+        f"#metrics-grid 未喺第一個 dashboard section（帳戶額度總覽）前閂："
+        f"呢段 <div> 開 {opens} vs 閉 {closes}（差額 = grid 未閂嘅層數，"
+        f"section 會被 auto-place 入 12 欄 grid → 每個 1/12 闊窄柱）"
+    )
