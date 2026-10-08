@@ -15,39 +15,6 @@
   }catch(e){}
 })();
 </script>
-<script>
-/* 主題切換（DOM 載入後綁定主題掣） */
-(function(){
-  try{
-    var themes = ['github','github-hc','daylight','cobalt'];
-    var themeNames = {github:'GitHub Dark', 'github-hc':'GitHub HC', daylight:'Daylight', cobalt:'Cobalt'};
-    function setTheme(t){
-      var idx = themes.indexOf(t);
-      if(idx === -1) idx = 0;
-      var next = themes[(idx + 1) % themes.length];
-      document.documentElement.setAttribute('data-theme', next);
-      document.body.classList.toggle('theme-github-hc', next === 'github-hc');
-      localStorage.setItem('kr_theme', next);
-      var btn = document.getElementById('theme-toggle');
-      if(btn) btn.title = '主題：' + themeNames[next] + ' · Switch Theme';
-    }
-    /* 呢段 script 喺 <head> 跑，#theme-toggle 仲未 render → 直接 getElementById 會係 null。
-       要等 DOM ready 先綁，否則主題掣永遠冇反應（2026-10-07 實戰 bug）。 */
-    function bindThemeToggle(){
-      var btn = document.getElementById('theme-toggle');
-      if(!btn) return;
-      btn.addEventListener('click', function(){
-        /* 要傳當前主題入去，否則每次都由 'github' 起跳 → 永遠跳去 github-hc 唔會循環 */
-        setTheme(document.documentElement.getAttribute('data-theme') || 'github');
-      });
-      var cur = localStorage.getItem('kr_theme');
-      if(cur && themes.indexOf(cur) >= 0) btn.title = '主題：' + themeNames[cur] + ' · Switch Theme';
-    }
-    if(document.readyState === 'loading'){ document.addEventListener('DOMContentLoaded', bindThemeToggle); }
-    else{ bindThemeToggle(); }
-  }catch(e){}
-})();
-</script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0" data-page-node-id="WJD9QBjVCSZdTatP9CYpzu" />
 <title>KeyRelay 鑰驛 · 儀表板</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230d1117'/%3E%3Ccircle cx='23' cy='32' r='9' fill='none' stroke='%2335e6c8' stroke-width='5'/%3E%3Cpath d='M32 32h22M46 32v9M54 32v6' stroke='%2335e6c8' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E" data-page-node-id="FBm0yRCGBCp74nqUoWvau6" />
@@ -162,7 +129,7 @@ body{
 .side.collapsed{width:56px;padding:18px 6px}
 .side.collapsed .brand .nm,.side.collapsed .brand .tg,
 .side.collapsed .nav a span:last-child,
-.side.collapsed .user-info{display:none}
+.side.collapsed .user-info,.side.collapsed .user-identity .sb-act{display:none}
 .side.collapsed .brand{justify-content:center;padding:8px 0 16px}
 .side.collapsed .nav a{justify-content:center;padding:10px}
 .side.collapsed .user-identity{justify-content:center;padding:10px 0}
@@ -196,26 +163,23 @@ body{
 .user-info .un{font-weight:600;color:var(--txt);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:70px}
 .user-info .rl-badge{font:9px var(--font-mono);color:var(--key);letter-spacing:.4px;flex:none}
 
-/* ---------- sidebar-embedded controls（品牌行 ☰ + 帳戶區 EN/🎨/Lock） ---------- */
+/* ---------- sidebar-embedded controls（品牌行 ☰ + 帳戶區 EN） ---------- */
 .brand .sb-fold{margin-left:auto;width:28px;height:28px;justify-content:center;padding:0}
-.acct-actions{display:flex;flex-direction:column;gap:5px;width:100%;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
-.acct-actions .sb-act{justify-content:flex-start;padding:6px 9px}
-.acct-actions .sb-act svg{width:13px;height:13px}
+/* EN 語言掣住 sidebar 帳戶行（user-avatar 旁），替代舊 acct-actions 整列 */
+.user-identity .sb-act{margin-left:auto;justify-content:flex-end;padding:5px 9px;align-self:flex-start}
 .ver-row{margin-top:auto}
 .kpi.kpi-with-prov{display:flex;flex-direction:column}
 .kpi .kpi-prov{margin-top:auto;padding-top:10px;max-height:74px;overflow:auto;scrollbar-width:thin}
 .kpi .kpi-prov:empty{display:none;padding-top:0}
 /* collapsed sidebar：☰ 要**留低**做展開入口（唔好自己隱藏掉，唔然用家無路徑開返），其他文字類控件隱藏 */
-.side.collapsed .acct-actions,.side.collapsed .ver-row{display:none}
+.side.collapsed .user-identity .sb-act,.side.collapsed .ver-row{display:none}
 .side.collapsed .user-identity{flex-direction:column;gap:0;align-items:center}
 .side.collapsed .brand .sb-fold{margin:6px auto 0}
 @media(min-width:1024px){
   .user-identity{align-items:stretch;flex-direction:row}
   .user-identity .user-avatar{flex:none}
   .user-identity .user-info{margin-top:auto}
-  .acct-actions{flex-direction:row;width:auto;margin-top:0;padding-top:0;border-top:none;gap:6px;align-self:flex-end}
-  .acct-actions .sb-act{width:auto;justify-content:flex-start}
-  .acct-actions .sb-act svg{width:13px;height:13px}
+  .user-identity .sb-act{align-self:flex-end;justify-content:flex-end}
   .ver-row{margin:8px auto 0;width:100%}
 }
 /* ---------- main ---------- */.main{padding:var(--s5) var(--s6);display:flex;flex-direction:column;gap:var(--s5);overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--line-2) transparent}
@@ -296,10 +260,8 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,[t
 .st-badge.unknown{color:var(--unknown);background:var(--unknown-dim)}
 .st-badge.nodata{color:var(--nodata);background:transparent;border:1px solid var(--line)}
 
-/* ===== Dashboard hero（標題／版本／主操作分區）===== */
+/* ===== Dashboard hero（主操作分區：右置 + 新增 Key）===== */
 .dash-hero{display:flex;align-items:flex-end;gap:14px;flex-wrap:wrap;margin:2px 0 4px}
-.dash-hero .dh-title{font-size:28px;font-weight:700;letter-spacing:.3px;line-height:1.1}
-.dash-hero .dh-sub{font:12px var(--font-mono);color:var(--txt-3);margin-top:5px}
 .dash-hero .dh-spacer{flex:1}
 .dash-hero .dh-ver{font:11px var(--font-mono);color:var(--txt-3)}
 .dash-hero .dh-add{background:var(--signal);color:#03211c;border:none;border-radius:var(--r);
@@ -505,7 +467,6 @@ tr.flash td{animation:flash 1.6s ease}
 .connect-btn:hover{filter:brightness(1.08)}
 .shead-link{margin-left:8px;font:11px var(--font-mono);color:var(--signal);cursor:pointer;text-decoration:none}
 .shead-link:hover{text-decoration:underline}
-.dh-badge{display:inline-block;margin-top:6px;font:10.5px var(--font-mono);color:var(--txt-3);background:var(--bg-2);border:1px solid var(--line);padding:2px 8px;border-radius:99px}
 .acc-foot{display:flex;align-items:center;justify-content:space-between;margin-top:8px;padding-top:8px;border-top:1px solid var(--border)}
 .acc-detail{background:none;border:none;color:var(--signal);font:11.5px var(--font-mono);cursor:pointer;padding:2px 0}
 .acc-detail:hover{text-decoration:underline}
@@ -766,11 +727,7 @@ tr.flash td{animation:flash 1.6s ease}
       <div class="user-identity" data-page-node-id="MLJUyuZ6JxCUufLd6AxVoX">
         <div class="user-avatar" id="sidebar-avatar" title="當前登入用戶 · Current user identity" data-page-node-id="CmLjC8aNGckY9sOHAu9tWH">A</div>
         <div class="user-info" data-page-node-id="9eZzpVProR8EC0ZGjJBG1b"><span class="un" id="sidebar-username" data-page-node-id="TGXqL9s5kPKlENsYnecBhV">admin</span> <span class="rl-badge" id="sidebar-role" data-page-node-id="fDYhMXuEzuPcvq1Ycx7i6r">ADMIN</span></div>
-        <div class="acct-actions">
-          <button class="tbtn sb-act" id="lang-toggle" title="Switch Language / 切換語言" data-page-node-id="UamKtaDFMhwU6ATy4ilTaD">EN</button>
-          <button class="tbtn sb-act" id="theme-toggle" title="切換主題 · Switch Theme" data-page-node-id="themeToggleBtn01">🎨</button>
-          <button class="tbtn sb-act" id="lock-btn" title="鎖定 · Lock" data-page-node-id="WTFcqrTWb8aK3Jsap3cvW1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span data-i18n="lock">鎖定</span></button>
-        </div>
+        <button class="tbtn sb-act" id="lang-toggle" title="Switch Language / 切換語言" data-page-node-id="UamKtaDFMhwU6ATy4ilTaD">EN</button>
         <div class="ver-row" style="padding:0 12px 10px;font-size:10px;color:var(--txt-3);letter-spacing:.5px" id="app-version" data-page-node-id="8ZQhMdtU1MqAnXxUCr65yS"></div>
       </div>
     </aside>
@@ -783,6 +740,7 @@ tr.flash td{animation:flash 1.6s ease}
         <button class="tbtn" id="refresh-btn" title="重新整理 · Refresh" data-page-node-id="W2SAqkwhcPpcpx9wnbCbaM">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" data-page-node-id="IZ90VCPUlwZmNmtB2cI215"><path d="M21 12a9 9 0 1 1-2.6-6.4M21 3v6h-6" data-page-node-id="7s9aPpbxVX6im9YZfSk3Ez"/></svg>
           <span data-i18n="refresh" data-page-node-id="15c7COLbjlz5KjjN9mZdKK">重新整理</span></button>
+        <button class="tbtn" id="lock-btn" title="鎖定 · Lock" data-page-node-id="WTFcqrTWb8aK3Jsap3cvW1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span data-i18n="lock">鎖定</span></button>
       </div>
 
       <!-- ============ DASHBOARD VIEW ============ -->
@@ -791,7 +749,6 @@ tr.flash td{animation:flash 1.6s ease}
 
         <!-- Hero：標題 / 版本 / 主操作 -->
         <div class="dash-hero" data-page-node-id="pMe0HCbkBRM1H7DneeyzjN">
-          <div data-page-node-id="2hmphnFw8nBDptYTIxltKa"><div class="dh-title" data-page-node-id="ChiGwA5uUC4NA2Ca0QZHTU">KeyRelay 鑰驛</div><div class="dh-sub" data-page-node-id="Hty13zIYiKdBZQxw6YKndx">Local Gateway · 本地優先</div><span class="dh-badge" data-page-node-id="LT7kC6KarhgHy1sMSoIzzk">🔒 本地優先 · AES-256-GCM 加密</span></div>
           <div class="dh-spacer" data-page-node-id="dFp7JJ31Y7MXDh77XlaJ7e"></div>
 
           <button class="dh-add" id="dh-add" type="button" data-role="admin" data-page-node-id="td6M6X4PY6BnnrNGVIo10C">＋ 新增 Key</button>

@@ -128,11 +128,14 @@ def test_theme_blocks_only_override_colors():
             assert s not in body, f"{theme} 主題唔應該改結構 token {s}"
 
 
-def test_theme_toggle_button_exists_and_wired():
-    """主題切換掣要存在（有 id）且 inline JS 有綁 click handler。"""
-    html, js = _html(), _inline_js(_html())
-    assert 'id="theme-toggle"' in html, "頂欄冇主題切換掣"
-    assert "getElementById('theme-toggle')" in js, "theme-toggle 冇喺 JS 入面 reference（應用 getElementById 綁 click）"
+def test_theme_selector_exists_and_persisted():
+    """2026-10-07 用家指令：🎨 頂欄掣移除（同頂欄 EN 重疊），主題改由設定頁 .theme-cards 管。
+    仍要：head 防 FOUC + 設定頁有主題卡 + 頂欄唔再有 🎨 按鈕。"""
+    html = _html()
+    head = html.split("</head>")[0]
+    assert "kr_theme" in head, "head 入面要有讀 kr_theme 嘅 script（防 FOUC）"
+    assert 'id="theme-cards"' in html, "設定頁冇主題卡容器"
+    assert 'id="theme-toggle"' not in html, "🎨 頂欄掣已應移除（主題放設定頁）"
 
 
 def test_theme_persisted_to_localstorage():
@@ -169,10 +172,15 @@ def test_provider_readiness_container_exists_and_wired():
     assert 'id="prov-chips"' in html, "冇 prov-chips 容器"
     assert 'class="kpi kpi-with-prov" id="kpi-keys"' in html, "kpi-keys 未標記為收埋 chips 嘅卡"
     assert "#prov-chips" in js, "prov-chips 冇喺 JS 入面 reference"
-    # 三個帳戶級控件都應該喺 sidebar 內（品牌行 ☰ + 帳戶區 EN/🎨/Lock）
+    # 帳戶級控件 2026-10-07 最終擺位：EN 語言掣收埋落 sidebar 帳戶行（user-avatar 旁），
+    # 🎨 主題掣移除（改設定頁 .theme-cards），Lock 留 topbar 右側。
     assert 'class="tbtn sb-fold" id="side-toggle"' in html, "☰ 未搬入 sidebar 品牌行"
-    assert 'class="acct-actions"' in html, "EN/🎨/Lock 未搬入 sidebar 帳戶區"
-    assert 'id="theme-toggle"' in html and 'id="lang-toggle"' in html and 'id="lock-btn"' in html, "sidebar 帳戶區控件缺失"
+    assert 'class="acct-actions"' not in html, "sidebar 帳戶區控件已應移走"
+    assert 'id="theme-toggle"' not in html, "🎨 頂欄掣已應移除（改設定頁主題卡）"
+    topbar = html[html.index('class="topbar"'):html.index('</section>')]
+    assert 'id="lock-btn"' in topbar, "Lock 未搬入 topbar"
+    side = html[html.index('<aside'):html.index('</aside>')]
+    assert 'id="lang-toggle"' in side, "EN 語言掣未收埋落 sidebar 帳戶行"
 
 
 @pytest.mark.parametrize("st", ("operational", "degraded", "down"))
@@ -310,11 +318,8 @@ def test_topbar_buttons_wiring():
       守法：只可以有一個 lock-btn click 綁定（真 handler：POST /api/lock）。
     """
     html = _html()
-    # theme toggle：DOMContentLoaded 綁定 + 當前主題傳入 setTheme
-    head_script = html[html.index('<script>'):html.index('</script>', html.index('setTheme'))]
-    assert 'DOMContentLoaded' in head_script, "head 主題 script 冇等 DOM ready → #theme-toggle 冇 listener（🎨 冇反應）"
-    assert re.search(r"setTheme\(document\.documentElement\.getAttribute\('data-theme'\)", html), \
-        "setTheme 冇傳當前主題 → 每次撳都由 github 起跳，永遠鎖死 github-hc 唔會循環"
+    # 🎨 theme-toggle 已移除（2026-10-07，同頂欄 EN 重疊）→ head 唔再需要 #theme-toggle 綁定 script
+    assert 'getElementById(\'theme-toggle\')' not in html, "🎨 已改設定頁主題卡，head 應無 #theme-toggle 綁定殘留"
     # sidebar collapse：grid 軌道要跟住縮
     assert '.app.sidebar-collapsed{grid-template-columns:56px 1fr}' in html, \
         "缺 .app.sidebar-collapsed grid 軌道規則 → 收起側欄後 main 攞唔返 172px 空間（冇褪位）"
