@@ -109,9 +109,7 @@ def make_client(provider: str, endpoint_base_url: str = "") -> httpx.AsyncClient
     冇呢個 fallback 會令自訂 endpoint 被靜默忽略、請求打去 api.anthropic.com
     → upstream 用「唔屬於佢」嘅 key 自然返 403 "Request not allowed"。
     """
-    base = (endpoint_base_url or "").strip().rstrip("/") or (
-        config.OPENAI_BASE_URL if provider == "openai" else config.ANTHROPIC_BASE_URL
-    )
+    base = P.resolve_upstream_base(provider, endpoint_base_url)
     # trust_env=False → 唔繼承環境 HTTP_PROXY/HTTPS_PROXY，
     # 避免用家機嘅死 proxy（如 127.0.0.1:52798）攔截上游 call（根治 demo 地雷）
     # verify 由 config.VERIFY_UPSTREAM_TLS 控制（env KEYRELAY_VERIFY_UPSTREAM_TLS）
@@ -130,6 +128,63 @@ def _compute_attempt_timeout(elapsed: float, deadline: float, base: float, buffe
     if deadline <= 0:
         return base
     return min(base, deadline - elapsed - buffer)
+
+
+def _host_of_key(key) -> str:
+    """由 key 嘅 endpoint_base_url 抽出 hostname（小寫、唔含 port）。
+
+    抽唔到（endpoint 空 / 格式怪）就返空字串 → 唔套用任何 host override。
+    """
+    try:
+        from urllib.parse import urlparse
+        base = (getattr(key, "endpoint_base_url", "") or "").strip()
+        if not base:
+            return ""
+        if "//" not in base:
+            base = "https://" + base
+        return (urlparse(base).hostname or "").lower()
+    except Exception:
+        return ""
+
+
+def resolve_attempt_budget(key) -> tuple[float, float]:
+    """返 (per-attempt timeout base, per-request deadline)——俾呢條 key 用。
+
+    慢 gateway（config.TIMEOUT_BY_HOST）有自己嘅預算：hcnsec 派到嘅慢 model
+    上游真係要 40–50s，用全域 30s 會喺上游仲未答完就 cut → 假 504。
+    其餘 host 一律沿用全域 PROXY_TIMEOUT / PROXY_TOTAL_DEADLINE（唔拖慢全部）。
+    """
+    default_attempt = float(config.PROXY_TIMEOUT)
+    default_deadline = float(getattr(config, "PROXY_TOTAL_DEADLINE", 0.0))
+    ov = (getattr(config, "TIMEOUT_BY_HOST", {}) or {}).get(_host_of_key(key))
+    if not ov:
+        return default_attempt, default_deadline
+    try:
+        attempt = float(ov.get("attempt", default_attempt))
+        deadline = float(ov.get("deadline", default_deadline))
+    except (TypeError, ValueError):
+        return default_attempt, default_deadline
+    if attempt <= 0:
+        attempt = default_attempt
+    if deadline <= 0:
+        deadline = default_deadline
+    return attempt, deadline
+
+
+def resolve_request_budget(key, current_deadline: float) -> tuple[float, float]:
+    """返 (per-attempt timeout, 本 request 嘅 effective deadline)。
+
+    語意：per-host override 嘅 deadline 係「調高」唔係「調低」。
+      - 慢 gateway（hcnsec）override 140s → deadline 由全域 60s 提到 140s（解 504）。
+      - override 若細過當前 deadline → 唔會令 deadline 收緊。理由：request 中途
+        failover 去快 host（全域 60s）時，deadline 唔可以突然縮細，否則第二次
+        attempt 未跑完就被 cut → 明明 retry 可以救返變成 504。
+    """
+    attempt_base, host_deadline = resolve_attempt_budget(key)
+    deadline = current_deadline
+    if host_deadline and host_deadline > deadline:
+        deadline = host_deadline
+    return attempt_base, deadline
 
 
 def proxy_metrics() -> dict:
@@ -415,30 +470,8 @@ async def handle(provider: str, incoming_body: dict, client: httpx.AsyncClient |
     task_type = "reasoning" if "o1" in requested_model or "o3" in requested_model or "o4" in requested_model else "chat"
 
     while controller.can_attempt():
-        # Phase 6：總體 deadline + 動態超時預算（QA_ASSESSMENT_REPORT #1）
-        # 橫跨所有 attempts + backoff，預防 PROXY_TIMEOUT × MAX_ATTEMPTS 級聯 hang。
-        # 動態預算：每次 attempt 嘅 upstream timeout 取 min(PROXY_TIMEOUT, 剩餘 - 2s buffer)；
-        # 剩餘唔夠一個 buffer 就 fail-fast 504，唔好再發一次注定被 deadline cut 嘅 upstream call
-        #（否則 deadline 等於裝飾：第一次 attempt 食 30s 再被 cut，結果一樣等到 deadline 先返）。
-        if _total_deadline > 0:
-            _elapsed = time.perf_counter() - _t0_total
-            if _elapsed > _total_deadline:
-                last_err = ProxyError(504, f"total deadline {_total_deadline}s exceeded")
-                _log("total_deadline_exceeded", request_id=controller.request_id,
-                     attempt=controller.attempt, elapsed_ms=round(_elapsed * 1000, 2),
-                     deadline_s=_total_deadline)
-                break
-            _attempt_timeout = _compute_attempt_timeout(_elapsed, _total_deadline, config.PROXY_TIMEOUT)
-            if _attempt_timeout <= 0:
-                last_err = ProxyError(504, "deadline budget exhausted: "
-                                           f"{(_total_deadline - _elapsed):.1f}s left < 2s buffer")
-                _log("deadline_budget_exhausted", request_id=controller.request_id,
-                     attempt=controller.attempt,
-                     remaining_ms=round((_total_deadline - _elapsed) * 1000, 2))
-                break
-        else:
-            _attempt_timeout = config.PROXY_TIMEOUT
         # Phase 2A: use Router for model+key selection
+        # （timeout 預算要喺揀咗 key 之後先計 —— 慢 gateway 有自己嘅預算，見 resolve_attempt_budget）
         rtr = _router.get_router()
         if rtr is None:
             # fallback to legacy behavior if router not initialized
@@ -476,6 +509,33 @@ async def handle(provider: str, incoming_body: dict, client: httpx.AsyncClient |
             # Update the normalized request with the selected model
             nr.model = selected_model
 
+        # Phase 6：總體 deadline + 動態超時預算（QA_ASSESSMENT_REPORT #1）
+        # 喺「揀咗 key 之後」先計：慢 gateway（例如 hcnsec）有自己嘅 attempt/deadline 預算，
+        # 全域 30s/60s 對佢嚟講太短 → 上游真係要 40–50s 就被我哋 cut 咗（假 504）。
+        # 語意：
+        #   attempt  = 該 host 嘅 per-attempt timeout 上限（無 override = 全域 PROXY_TIMEOUT）
+        #   deadline = 該 host 嘅 per-request 總 deadline override（只會「調高」唔會「調低」，
+        #              令 mid-request failover 去快 host 時唔會突然收緊）
+        _attempt_base, _total_deadline = resolve_request_budget(key, _total_deadline)
+        if _total_deadline > 0:
+            _elapsed = time.perf_counter() - _t0_total
+            if _elapsed > _total_deadline:
+                last_err = ProxyError(504, f"total deadline {_total_deadline}s exceeded")
+                _log("total_deadline_exceeded", request_id=controller.request_id,
+                     attempt=controller.attempt, elapsed_ms=round(_elapsed * 1000, 2),
+                     deadline_s=_total_deadline)
+                break
+            _attempt_timeout = _compute_attempt_timeout(_elapsed, _total_deadline, _attempt_base)
+            if _attempt_timeout <= 0:
+                last_err = ProxyError(504, "deadline budget exhausted: "
+                                           f"{(_total_deadline - _elapsed):.1f}s left < 2s buffer")
+                _log("deadline_budget_exhausted", request_id=controller.request_id,
+                     attempt=controller.attempt,
+                     remaining_ms=round((_total_deadline - _elapsed) * 1000, 2))
+                break
+        else:
+            _attempt_timeout = _attempt_base
+
         # out_adapter = 實際 upstream 嘅 adapter（cross-provider fallback 時唔等於 in_adapter）
         out_adapter = P.get_adapter(selected_provider)
 
@@ -510,38 +570,60 @@ async def handle(provider: str, incoming_body: dict, client: httpx.AsyncClient |
             if own:
                 await cl.aclose()
 
+        # 防禦：上游 200 但 body 非 JSON（空 body / HTML error page）唔可以令成個
+        # proxy 炸 500。但亦都唔可以直接 raise —— 直接 raise 會繞過 failure path，
+        # 令 record_failure / cooldown / request_failure log 全部唔記，dashboard 就會
+        # 誤報 healthy（實際每個 request 都 502）。改為：body 壞就合成 502 上游錯誤，
+        # 行同一般上游錯誤一樣嘅記帳 + cooldown + 跨 key failover。
+        body_ok = True
+        _bad_body = ""
+
         if 200 <= resp.status_code < 300:
-            await POOL.record_success(key.id)
-            dur = (time.perf_counter() - _t0) * 1000
-            usage = _tokens_from(out_adapter, nr, resp.json())
-            cost = _cost_for(selected_model, usage)
-            _metrics.metrics.record(key_id=key.id, key_name=key.name, provider=selected_provider,
-                                    status=resp.status_code, duration_ms=dur, tokens=usage,
-                                    cost_usd=cost)
-            _log("request_success", key_id=key.id, key_name=key.name, provider=selected_provider,
-                 model=selected_model, status=resp.status_code, attempts=controller.attempt + 1,
-                 request_id=controller.request_id, latency_ms=round(dur, 2), fallback=is_fallback,
-                 cost_usd=round(cost, 6))
-            # Phase 2C-2: 扣 budget，超額即 auto-disable
-            await _charge_budget(key.id, cost)
-            # Phase 2F: 抽取 rate limit headers → 餘額追蹤
-            _extract_and_save_balance(dict(resp.headers), key.id, selected_model, selected_provider)
-            return in_adapter.format_response(out_adapter.parse_response(resp.json()))
+            try:
+                _raw = resp.json()
+            except Exception:
+                body_ok = False
+                _raw = None
+                _bad_body = (f"upstream returned non-JSON body on HTTP {resp.status_code} "
+                             f"(provider={selected_provider}, model={selected_model})")
+
+            if body_ok:
+                await POOL.record_success(key.id)
+                dur = (time.perf_counter() - _t0) * 1000
+                usage = _tokens_from(out_adapter, nr, _raw)
+                cost = _cost_for(selected_model, usage)
+                _metrics.metrics.record(key_id=key.id, key_name=key.name, provider=selected_provider,
+                                        status=resp.status_code, duration_ms=dur, tokens=usage,
+                                        cost_usd=cost)
+                _log("request_success", key_id=key.id, key_name=key.name, provider=selected_provider,
+                     model=selected_model, status=resp.status_code, attempts=controller.attempt + 1,
+                     request_id=controller.request_id, latency_ms=round(dur, 2), fallback=is_fallback,
+                     cost_usd=round(cost, 6))
+                # Phase 2C-2: 扣 budget，超額即 auto-disable
+                await _charge_budget(key.id, cost)
+                # Phase 2F: 抽取 rate limit headers → 餘額追蹤
+                _extract_and_save_balance(dict(resp.headers), key.id, selected_model, selected_provider)
+                return in_adapter.format_response(out_adapter.parse_response(_raw))
+            # body 壞 → 唔 return，掉落下面 failure path（err_status = 502）
 
         # failure path
-        ne = out_adapter.normalize_error(resp.status_code, resp.text, dict(resp.headers))
-        action = classifier.classify(resp.status_code, ne, None)
+        # 上游 200 但 body 壞 → err_status=502（行正常失敗記帳 + failover）；
+        # 其餘情況沿用真實 upstream status。
+        err_status = 502 if not body_ok else resp.status_code
+        err_text = _bad_body if not body_ok else resp.text
+        ne = out_adapter.normalize_error(err_status, err_text, dict(resp.headers))
+        action = classifier.classify(err_status, ne, None)
         await _apply_failure(action, key, ne)
         controller.register_attempt()
         controller.last_action = action
-        last_err = ProxyError(resp.status_code, resp.text)
+        last_err = ProxyError(err_status, err_text)
         dur = (time.perf_counter() - _t0) * 1000
         _metrics.metrics.record(key_id=key.id, key_name=key.name, provider=selected_provider,
-                                 status=resp.status_code, duration_ms=dur,
-                                 failure_category=ne.category if ne else "unknown")
+                                status=err_status, duration_ms=dur,
+                                failure_category=ne.category if ne else "unknown")
         # 只記 category（歸一化分類），絕不記 ne.message（可能含 upstream response body）
         _log("request_failure", key_id=key.id, key_name=key.name, provider=selected_provider,
-                         model=selected_model, status=resp.status_code, action=action.value,
+                         model=selected_model, status=err_status, action=action.value,
                          category=ne.category if ne else "unknown", request_id=controller.request_id,
                          latency_ms=round(dur, 2), fallback=is_fallback)
         if action == P.FailureAction.NO_FAILOVER:
@@ -585,20 +667,8 @@ async def handle_stream(provider: str, incoming_body: dict, client: httpx.AsyncC
 
     try:
         while controller.can_attempt():
-            # Phase 6：總體 deadline + 動態超時預算（與 handle() 同款；SSE 一經開流就唔會中途切 key，
-            # 所以 budget 只影響「未開流前」嘅 attempt 選擇；開流後交由 per-attempt timeout 兜底）。
-            if _total_deadline > 0:
-                _elapsed = time.perf_counter() - _t0
-                if _elapsed > _total_deadline:
-                    yield _sse_error(504, f"total deadline {_total_deadline}s exceeded")
-                    return
-                _attempt_timeout = _compute_attempt_timeout(_elapsed, _total_deadline, config.PROXY_TIMEOUT)
-                if _attempt_timeout <= 0:
-                    yield _sse_error(504, "deadline budget exhausted")
-                    return
-            else:
-                _attempt_timeout = config.PROXY_TIMEOUT
             # Phase 2A: use Router for model+key selection
+            # （timeout 預算要喺揀咗 key 之後先計 —— 慢 gateway 有自己嘅預算，見 resolve_attempt_budget）
             rtr = _router.get_router()
             if rtr is None:
                 # fallback to legacy behavior if router not initialized
@@ -633,6 +703,23 @@ async def handle_stream(provider: str, incoming_body: dict, client: httpx.AsyncC
 
                 # Update the normalized request with the selected model
                 nr.model = selected_model
+
+            # Phase 6：總體 deadline + 動態超時預算（與 handle() 同款；SSE 一經開流就唔會中途切 key，
+            # 所以 budget 只影響「未開流前」嘅 attempt 選擇；開流後交由 per-attempt timeout 兜底）。
+            # 喺「揀咗 key 之後」先計：慢 gateway（例如 hcnsec）有自己嘅 attempt/deadline 預算，
+            # 全域 30s/60s 對佢嚟講太短 → 上游真係要 40–50s 就被我哋 cut 咗（假 504）。
+            _attempt_base, _total_deadline = resolve_request_budget(key, _total_deadline)
+            if _total_deadline > 0:
+                _elapsed = time.perf_counter() - _t0
+                if _elapsed > _total_deadline:
+                    yield _sse_error(504, f"total deadline {_total_deadline}s exceeded")
+                    return
+                _attempt_timeout = _compute_attempt_timeout(_elapsed, _total_deadline, _attempt_base)
+                if _attempt_timeout <= 0:
+                    yield _sse_error(504, "deadline budget exhausted")
+                    return
+            else:
+                _attempt_timeout = _attempt_base
 
             # out_adapter = 實際 upstream 嘅 adapter
             out_adapter = P.get_adapter(selected_provider)

@@ -354,7 +354,11 @@ class KeyPool:
         import httpx
         _shared = httpx.AsyncClient(timeout=8, verify=True, trust_env=False)
         async def _probe(k):
-            base = k.endpoint_base_url or config.HEALTH_CHECK_BASE_URLS[k.provider]
+            # 用同一個 resolve_upstream_base（proxy path 嗰邊用嘅同一個正規化）——
+            # 唔好探活打一個 URL、實際 request 打另一個（2026-10-29 實測過呢個坑：
+            # endpoint 存成冇 /v1 → 探活打 /v1 見到 200 就當健康，proxy 打
+            # SPA 頁面變 HTML → 502）。
+            base = P.resolve_upstream_base(k.provider, k.endpoint_base_url)
             try:
                 res = await P.get_adapter(k.provider).health_check(
                     k.secret, base, client=_shared)

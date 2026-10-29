@@ -7,11 +7,13 @@ advertised model list, and write friendly label / timestamp / models back.
 設計重點：
 - **永不 raise**：所有錯誤返 `{ok: False, error}`，絕不炸 calling route
 - **唔洩漏 secret**：plaintext secret 只喺 in-memory 短暫使用；error message 唔包 secret
-- **唔卡住 API**：discover_cred() 同步做但 timeout 2s；calling route 用 BackgroundTasks 排
+- **唔卡住 API**：discover_cred() 同步做但有 timeout（預設 10s，可經
+  KEYRELAY_DISCOVERY_TIMEOUT 改）；calling route 用 BackgroundTasks 排
 - **trust_env=False**：避免 HTTP_PROXY 陷阱（KeyRelay 一貫做法）
 """
 from __future__ import annotations
 
+import os
 import time
 from typing import Any
 
@@ -23,7 +25,12 @@ import server.config as _cfg
 # - openai / custom：GET {base}/v1/models 返 {"data": [{"id": "..."}]}
 # - anthropic：冇 /v1/models 公開 endpoint，靠 POST /v1/messages 探得到 4xx 確認 reachable
 # - google：GET {base}/v1beta/models（path 唔同，唔靠呢個 discovery）
-_DEFAULT_TIMEOUT = 2.0
+#
+# ⚠️ timeout 唔可以太緊（2026-10-29 實測）：原本 2.0s 對 hcnsec 呢類慢 gateway
+# 唔夠 —— /v1/models 平時 0.5–1.6s，但幾個 discovery 同時跑就會爆 ReadTimeout →
+# 5 條 credential 嘅 discovered_models 被清空（畫面似「突然冇模型」）。
+# Discovery 唔係 hot path（低頻、背景行），畀多啲時間換穩定。
+_DEFAULT_TIMEOUT = float(os.environ.get("KEYRELAY_DISCOVERY_TIMEOUT", "10"))
 _USER_AGENT = "KeyRelay/discovery"
 
 
@@ -33,6 +40,16 @@ def _normalize_base(base: str) -> str:
         return ""
     # 容錯：用戶寫 https://integrate.api.nvidia.com/v1 或 https://integrate.api.nvidia.com 都接受
     # 我們 probe 嘅時候會明確 append /v1/models / /v1/messages
+    #
+    # ⚠️ 所以呢度**必須**先剝走尾 /v1，否則 base=".../v1" 會砌出 ".../v1/v1/models"
+    # → 404 → discovery 失敗（2026-10-29 實測：endpoint 改成 https://api.hcnsec.cn/v1
+    # 之後 3/5 條 credential 嘅 discovered_models 被清空）。
+    #
+    # 注意：proxy 嗰邊（provider.resolve_upstream_base）嘅慣例相反 —— base 要**保留**
+    # /v1，因為 OpenAI 兼容 adapter 嘅 path 係 "/chat/completions"。兩邊各自處理，
+    # 唔好再互相矛盾。
+    if base.endswith("/v1"):
+        base = base[:-3].rstrip("/")
     return base
 
 

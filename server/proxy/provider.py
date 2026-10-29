@@ -179,7 +179,30 @@ class ProviderAdapter(abc.ABC):
         try:
             r = await c.post(path, headers=headers, json={"model": self.default_models()[0],
                                                          "messages": [{"role": "user", "content": "hi"}], "max_tokens": 1})
-            return {"status": "healthy" if r.status_code == 200 else "degraded", "status_code": r.status_code}
+            # ⚠️ 唔可以淨係睇 status code：部分 gateway（例如 hcnsec）會喺上游 200
+            # 但 body 係空 / HTML error page。咁樣會被誤判為 healthy，但實際每個
+            # request 都 502（2026-10-29 實測）。所以要驗 body 係唔係真嘅 JSON 回應。
+            body_err = ""
+            body_ok = True
+            try:
+                payload = r.json()
+            except Exception:
+                body_ok = False
+                body_err = "upstream 200 但 body 非 JSON（空 body / HTML error page）"
+            else:
+                if not isinstance(payload, dict):
+                    body_ok = False
+                    body_err = "upstream 200 但 body 唔係 JSON object"
+                elif payload.get("error"):
+                    body_ok = False
+                    body_err = "upstream 200 但 body 載住 error"
+
+            if r.status_code != 200:
+                return {"status": "degraded", "status_code": r.status_code,
+                        "error": body_err or f"HTTP {r.status_code}"}
+            if not body_ok:
+                return {"status": "degraded", "status_code": r.status_code, "error": body_err}
+            return {"status": "healthy", "status_code": r.status_code}
         except Exception as e:
             return {"status": "unknown", "error": str(e)}
         finally:
@@ -501,6 +524,36 @@ class CustomAdapter(ProviderAdapter):
 
     def default_models(self) -> list[str]:
         return ["auto"]
+
+
+# ---------------- 上游 base url 正規化 ----------------
+# 邊啲 provider 嘅 upstream path 係相對 base 嘅 "/chat/completions"
+# （見 OpenAIAdapter / CustomAdapter 嘅 serialize_request）→ base 必須以 "/v1"
+# 結尾，先會打到真正嘅 API endpoint。
+# anthropic 嘅 path 係 "/v1/messages"（/v1 已經喺 path 入面）→ base 唔可以有 /v1。
+_V1_REQUIRED_PROVIDERS = ("openai", "custom")
+
+
+def resolve_upstream_base(provider: str, endpoint_base_url: str = "") -> str:
+    """統一決定 upstream base url（proxy path 同探活 path 共用同一個正規化）。
+
+    背景（2026-10-29 實測）：用戶將 hcnsec credential 嘅 endpoint_base_url 存成
+    "https://api.hcnsec.cn"（冇 /v1）→ OpenAI 兼容 adapter 砌出
+    "https://api.hcnsec.cn/chat/completions" → 打到 gateway 嘅 SPA 頁面 →
+    **HTTP 200 + HTML** → proxy 判「上游非 JSON」→ 502。
+
+    極難 debug 嘅地方：endpoint discovery 會自己 strip 尾 /v1 再加 /v1/models，
+    所以「偵測模型」正常、dashboard 全部綠，但 proxy 100% 壞 —— 兩邊睇落冇矛盾。
+
+    規則：openai / custom 兼容 provider 一律保證 base 以 /v1 結尾。
+    """
+    base = (endpoint_base_url or "").strip().rstrip("/")
+    if not base:
+        base = (config.OPENAI_BASE_URL if provider in _V1_REQUIRED_PROVIDERS
+                else config.ANTHROPIC_BASE_URL)
+    if provider in _V1_REQUIRED_PROVIDERS and not base.endswith("/v1"):
+        base += "/v1"
+    return base
 
 
 # ---------------- registry ----------------

@@ -1,4 +1,5 @@
 """KeyRelay 鑰驛 — 全域設定（無外部依賴）。"""
+import json
 import os
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -38,6 +39,37 @@ PROXY_DEFAULT_COOLDOWN = 60.0               # s，upstream 無 Retry-After 時�
 # 各 provider 預設 cooldown（upstream 無 Retry-After 時用）；可日後按 provider 調整
 COOLDOWN_BY_PROVIDER = {"openai": 60.0, "anthropic": 90.0}
 PROXY_SELECTION_POLICY = "round_robin"      # B1 策略；日後可 config 化
+
+# ---- Per-upstream-host timeout override（慢 gateway 專用）-------------------
+# 背景（2026-10-21 實測）：hcnsec（new-api gateway）會派到慢 model——
+#   glm-5.3-flash 上游實測 37.9s、glm-5.3 51.1s，遠超全域 PROXY_TIMEOUT=30s
+#   → 每次都 504（上游根本冇死，係我哋 cut 得太早）。
+# 慢 gateway 需要更長嘅 per-attempt 預算 + request deadline；
+# 其餘 provider 一律沿用全域 30s / 60s（唔拖慢全部）。
+#
+# 格式：{"<hostname>": {"attempt": 秒, "deadline": 秒}}
+#   hostname  = key.endpoint_base_url 嘅 hostname（小寫），例如 "api.hcnsec.cn"
+#   attempt   = 該 host 每次 upstream attempt 嘅 timeout 上限
+#   deadline  = 該 host 嘅 per-request 總 deadline（橫跨 attempts + backoff）
+#
+# 不變式（per-host 版，同全域版同一 spirit）：
+#   deadline >= attempt × 2      → 保住兩次 full attempt（failover 唔會被 cut）
+#   deadline <  attempt × MAX_ATTEMPTS → 保住「消除級聯 hang」嘅初衷
+#
+# env 覆寫：KEYRELAY_TIMEOUT_BY_HOST='{"api.hcnsec.cn": {"attempt": 90, "deadline": 180}}'
+_DEFAULT_TIMEOUT_BY_HOST = {
+    "api.hcnsec.cn": {"attempt": 70.0, "deadline": 140.0},
+}
+TIMEOUT_BY_HOST = dict(_DEFAULT_TIMEOUT_BY_HOST)
+_raw_timeout_by_host = os.environ.get("KEYRELAY_TIMEOUT_BY_HOST", "").strip()
+if _raw_timeout_by_host:
+    try:
+        _parsed = json.loads(_raw_timeout_by_host)
+        if isinstance(_parsed, dict):
+            TIMEOUT_BY_HOST.update(_parsed)
+    except Exception:
+        # 壞 JSON 唔應該令個 server 起唔到：用預設值，繼續行
+        pass
 
 # 排程健康檢查（Phase 2：30s 主動探活，早期發現 dead key）
 HEALTH_CHECK_ENABLED = os.environ.get("KEYRELAY_HEALTH_CHECK_ENABLED", "1") != "0"
