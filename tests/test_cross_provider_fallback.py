@@ -14,12 +14,15 @@ if KEYRELAY not in sys.path:
     sys.path.insert(0, KEYRELAY)
 
 import server.config as config
-_TMP = os.path.join("/tmp", f"keyvault_cpf_{os.getpid()}")
-os.makedirs(_TMP, exist_ok=True)
-config.DB_PATH = os.path.join(_TMP, "vault.db")
+
+# ⚠️ 呢個檔**唔可以**喺 import 階段改 `config.DB_PATH` 去自己個 /tmp DB。
+# config 係全 suite 共享嘅模組，import 階段改佢會永久污染其他所有 test，
+# 令 conftest 嘅「絕對唔准寫入真實 vault.db」安全閘對成個 suite 失效
+# （2026-10-29 實測：全 suite 442 errors，全部係安全閘開火）。
+# 隔離唔使自己搞：conftest 嘅 autouse `clean_state()` 每個 test 前後都會
+# DELETE 晒 credentials/users/vault_meta/events → 每個 test 本身已經係乾淨 DB。
 
 import server.db as db
-db.init_db()
 import server.proxy.engine as engine
 import server.proxy.budget as _budget
 import server.proxy.metrics as _metrics
