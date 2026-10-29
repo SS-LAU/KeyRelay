@@ -228,22 +228,35 @@ class Router:
         return None
 
     def _pick_default_model(self, task_type: str, preferred_provider: str = None) -> str:
-        """model=auto 時選預設 model。優先：健康 key 數最多、成本最低的 model。"""
+        """model=auto 時選預設 model。優先：健康 key 數最多、成本最低的 model。
+
+        Wildcard key（models=['auto']，即「呢條 key 服務任何 model」）唔可以喺統計
+        階段被 skip：佢哋可能係唯一候選（hcnsec 兩條 anthropic key 都係 models=['auto']）。
+        舊實作 skip 咗 'auto' → model_key_count 空 → 跌入硬編碼 fallback "gpt-4o-mini"，
+        而上游根本無此 model → 503 "No available channel for model gpt-4o-mini"。
+        正確做法：淨係得 wildcard key 時原樣送 'auto'，交畀上游自己派。
+        """
         healthy = self._filter_healthy_keys(preferred_provider)
         if not healthy:
             return "gpt-4o-mini"  # fallback default
 
         # 統計每個 model 有幾個 healthy key
         model_key_count = {}
+        wildcard_count = 0
         for k in healthy:
             for m in k.models or []:
                 if m == "auto":
+                    # wildcard key 唔係一個「具體 model」，但係有效候選（服務任何 model）
+                    wildcard_count += 1
                     continue
                 cap = self._get_capability(m)
                 if cap.get("type") == task_type or task_type == "chat":
                     model_key_count[m] = model_key_count.get(m, 0) + 1
 
         if not model_key_count:
+            # 淨係得 wildcard key → 交畀上游自己派（hcnsec / new-api 支援 model=auto）
+            if wildcard_count > 0:
+                return "auto"
             return "gpt-4o-mini"
 
         # 按 (key_count desc, cost asc) 排序
