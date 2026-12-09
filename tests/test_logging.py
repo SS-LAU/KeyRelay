@@ -127,7 +127,7 @@ def _flatten(records):
 
 # ---------------- spec 指定：test_no_secret_in_log ----------------
 def test_no_secret_in_log(monkeypatch, capture):
-    SECRET = "sk-TOPSECRET1234567890abcdefXYZ"
+    SECRET = "sk-ant-api03-fake33333333333333333333333333333333"
     _load_pool([{"id": 1, "name": "k1", "provider": "openai", "secret": SECRET}])
     handler, calls = _status_transport({SECRET: 200})
     _install(handler, monkeypatch)
@@ -153,7 +153,7 @@ def test_no_prompt_in_log(monkeypatch, capture):
 # ---------------- formatter 層：forbidden key 直接 redact ----------------
 def test_forbidden_keys_redacted(capture):
     rec = activitylog.activity.record("test_event",
-        secret="sk-abc1234567890123456789",
+        secret="sk-ant-api03-fake33333333333333333333333333333333",
         prompt="tell me the secret",
         messages=[{"role": "user", "content": "x"}],
         response="the answer is 42",
@@ -171,7 +171,7 @@ def test_forbidden_keys_redacted(capture):
 # ---------------- formatter 層：value 掃描 secret pattern ----------------
 def test_secret_pattern_scan_redacted(capture):
     rec = activitylog.activity.record("test_event",
-        error="upstream replied sk-DANGER9999999999999999AAAA in body")
+        error="upstream replied sk-ant-api03-fake33333333333333333333333333333333 in body")
     assert rec["error"] == "<redacted:secret-pattern>"
 
 
@@ -213,7 +213,7 @@ def test_failure_logs_category_not_body(monkeypatch, capture):
 
 # ---------------- streaming 路徑都有 log，且唔漏 secret ----------------
 def test_stream_success_logs_metadata(monkeypatch, capture):
-    SECRET = "sk-STREAMSECRET0000111122223333"
+    SECRET = "sk-ant-api03-fake33333333333333333333333333333333"
     _load_pool([{"id": 3, "name": "k3", "provider": "openai", "secret": SECRET}])
     chunks = [b'data: {"choices":[{"delta":{"content":"ok"}}]}\n\n', b'data: [DONE]\n\n']
     monkeypatch.setattr(engine, "make_client", lambda provider, *_a, **_kw: _FakeStreamClient(chunks))

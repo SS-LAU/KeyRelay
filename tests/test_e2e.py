@@ -20,8 +20,8 @@ from server import config, crypto, db
 from server.proxy import engine
 
 # 兩條假 key 嘅 secret，mock upstream 靠 x-api-key header 區分
-KEY1_SECRET = "sk-MOCKE2EKEY0000000000000000001"
-KEY2_SECRET = "sk-MOCKE2EKEY0000000000000000002"
+KEY1_SECRET = "sk-ant-api03-fake11111111111111111111111111111111"
+KEY2_SECRET = "sk-ant-api03-fake22222222222222222222222222222222"
 
 VALID_MSG = {
     "id": "msg_e2e", "type": "message", "role": "assistant",
