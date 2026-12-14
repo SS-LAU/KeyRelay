@@ -1,5 +1,7 @@
 # KeyRelay 鑰驛
 
+[![API Test Gate](https://github.com/SS-LAU/KeyRelay/actions/workflows/api-test.yml/badge.svg)](https://github.com/SS-LAU/KeyRelay/actions/workflows/api-test.yml)
+
 > 本地 **API Key 中繼／保險庫**（proxy-based API-key vault）。security-critical：集中管密鑰、輪替、健康探測、速率隔離，對外只暴露一個 stable proxy endpoint。
 
 ## 一句話定位
